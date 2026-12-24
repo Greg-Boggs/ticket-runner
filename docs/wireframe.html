@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ticket Runner wireframe</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: var(--background, light-dark(#ffffff, #161616));
+    --fg: var(--foreground, light-dark(#1c1c1c, #ececec));
+    --soft: var(--muted, light-dark(#f2f2f2, #242424));
+    --dim: var(--muted-foreground, light-dark(#5c5c5c, #a8a8a8));
+    --line: var(--border, light-dark(#cfcfcf, #3b3b3b));
+    --go: var(--primary, light-dark(#1f5fd0, #7fabff));
+    --go-fg: var(--primary-foreground, light-dark(#ffffff, #10203c));
+    --warn: var(--warning, light-dark(#955f00, #f0b64a));
+    --r: var(--radius, 8px);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--fg); font: 14px/1.5 var(--font-sans, system-ui, sans-serif); }
+  h2, h3, p { margin: 0; }
+  h2 { font-size: 17px; }
+  h3 { font-size: 14px; }
+  button, select, textarea, input { font: inherit; color: inherit; }
+  button, select { min-height: 34px; padding: 5px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); cursor: pointer; max-width: 100%; }
+  textarea { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); resize: vertical; }
+  :focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
+  .dim { color: var(--dim); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .push { margin-left: auto; }
+
+  .pretend { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px dashed var(--line); }
+  .pretend label { font-weight: 600; }
+
+  .app { border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); }
+  .top { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  nav button { border-color: transparent; background: none; }
+  nav button[aria-current="page"] { border-color: var(--line); background: var(--soft); font-weight: 600; }
+
+  .gobar { padding: 16px; border-bottom: 1px solid var(--line); background: var(--soft); }
+  .gobar #go { min-height: 44px; padding: 8px 20px; font-size: 16px; font-weight: 650; background: var(--go); color: var(--go-fg); border-color: var(--go); }
+  .gobar #go:disabled { background: none; color: var(--dim); border: 1px dashed var(--dim); cursor: not-allowed; }
+  .gobar select { min-height: 44px; }
+  .gobar #says { margin-top: 10px; }
+
+  main { padding: 16px; }
+  [hidden] { display: none !important; }
+  .stack { display: grid; gap: 16px; }
+  .setup { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 18px; }
+  .steps { display: grid; gap: 4px; align-content: start; margin: 0; padding: 0; list-style: none; }
+  .steps button { width: 100%; text-align: left; }
+  .steps button[aria-pressed="true"] { background: var(--soft); font-weight: 600; border-color: var(--fg); }
+  .steps .you { padding: 5px 11px; border-left: 3px solid var(--warn); }
+
+  .list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  .list > li { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .list .now { font-weight: 650; }
+  .tag { font-size: 13px; color: var(--dim); }
+  .tag.stuck { color: var(--warn); font-weight: 650; }
+  .tag.now { color: var(--go); }
+  progress { appearance: none; width: 100%; height: 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--soft); overflow: hidden; }
+  progress::-webkit-progress-bar { background: var(--soft); }
+  progress::-webkit-progress-value { background: var(--go); }
+  progress::-moz-progress-bar { background: var(--go); }
+  ul.plain { margin: 6px 0 0; padding-left: 20px; }
+  @media (max-width: 560px) {
+    .setup { grid-template-columns: minmax(0, 1fr); }
+    .list > li { grid-template-columns: 70px minmax(0, 1fr); }
+    .list > li > :nth-child(3) { grid-column: 2; }
+    .gobar #go { width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<div class="pretend row">
+  <label for="where">Pretend the project is at:</label>
+  <select id="where"></select>
+  <span class="dim">Only this line is not part of the app.</span>
+</div>
+
+<div class="app">
+  <div class="top row">
+    <h2>Ticket Runner</h2>
+    <select aria-label="Project"><option>my-shop</option><option>+ New project</option></select>
+    <nav class="row push" aria-label="Screens">
+      <button data-screen="setup">Setup</button>
+      <button data-screen="queue">Queue</button>
+      <button data-screen="review">Review</button>
+    </nav>
+  </div>
+
+  <div class="gobar">
+    <div class="row">
+      <button id="go"></button>
+      <span id="untilwrap" class="row"><label for="until" id="untillabel">until</label><select id="until"></select></span>
+    </div>
+    <p id="says" role="status"></p>
+  </div>
+
+  <main>
+    <section id="setup" class="stack">
+      <div class="stack" style="gap:6px">
+        <label for="plan"><h3>The plan</h3></label>
+        <textarea id="plan" rows="3" placeholder="Paste your plan here"></textarea>
+        <div class="row"><button>Pick a file</button><button>Use tickets already on GitHub</button></div>
+      </div>
+      <div class="setup">
+        <div>
+          <h3 style="margin-bottom:6px">Steps</h3>
+          <ol class="steps" id="steps"></ol>
+        </div>
+        <div class="stack" style="gap:10px; align-content:start">
+          <label for="prompt"><h3 id="prompttitle"></h3></label>
+          <textarea id="prompt" rows="9"></textarea>
+          <div class="row"><span class="dim">Insert:</span><span class="row" id="inserts"></span></div>
+          <div class="row">
+            <label>Agent <select id="agent"><option>Claude</option><option>Codex</option></select></label>
+            <label>Time limit <select><option>2 hours</option><option>30 minutes</option><option>4 hours</option></select></label>
+            <button class="push">Preview with a real ticket</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="queue" class="stack">
+      <div>
+        <div class="row"><h3 id="epictitle"></h3><span class="dim push" id="epiccount"></span></div>
+        <progress id="bar" max="12" aria-label="Tickets done in this epic"></progress>
+      </div>
+      <ul class="list" id="tickets"></ul>
+      <p class="dim">Click a ticket for its history, chat and PR. Drag waiting tickets to reorder them.</p>
+    </section>
+
+    <section id="review" class="stack">
+      <div id="noreview"><h3>Nothing to review yet</h3><p class="dim">This page fills in when Go reaches its stopping point.</p></div>
+      <div id="hasreview" class="stack">
+        <div><h3 id="rtitle"></h3><p class="dim" id="rsub"></p></div>
+        <div><h3>What changed</h3><p>A short summary, written for you.</p></div>
+        <div><h3>Try it yourself</h3><p>The commands or pages to check, and what you should see.</p></div>
+        <div><h3>Worth a look</h3><ul class="plain" id="rworth"></ul></div>
+        <div class="row" id="rlinks"></div>
+        <div class="stack" style="gap:6px">
+          <label for="notes"><h3>Want changes? Type them here</h3></label>
+          <textarea id="notes" rows="3" placeholder="Leave this empty if it looks good"></textarea>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+const PROMPTS = {
+  "Write the docs": ["Claude", ["plan"], "Read [plan]. Write the project documentation from it.\nDo not write any code. Open one PR with the docs."],
+  "Create epics": ["Claude", ["plan", "docs"], "Read [docs]. Create one GitHub issue per epic, in build order.\nDo not create tickets yet."],
+  "Create tickets": ["Claude", ["epic", "docs"], "Create the tickets for [epic].\nEvery acceptance criterion must be testable on this computer.\nMark which tickets block others."],
+  "Do the ticket": ["Claude", ["ticket", "epic"], "Do [ticket]. Work on one branch and open one PR.\nDo not start any other ticket."],
+  "Fix tests": ["Claude", ["PR", "test log"], "The tests failed on [PR].\n\n[test log]\n\nFix the cause and push to the same branch.\nDo not skip or weaken tests."],
+  "Review the PR": ["Codex", ["PR", "ticket"], "Review [PR] against [ticket].\nCheck each acceptance criterion. Report bugs, not style."],
+  "Fix the review": ["Claude", ["PR", "findings"], "Fix these findings on [PR]:\n\n[findings]\n\nIf you disagree with one, say why instead of changing it."],
+  "Merge": null,
+  "Report": ["Claude", ["epic list"], "Summarize the finished project for the owner using [epic list]."]
+};
+const STEP_ORDER = ["Write the docs", "Create epics", "Create tickets", "Do the ticket", "Fix tests", "Review the PR", "Fix the review", "#You review here, or per epic, or at the end", "Merge", "Report"];
+
+// The same three choices at every step. The first value picked as default is the epic, except before the docs exist.
+const until = (pr, epic, project, first) => [
+  ["pr", "the PR is ready for review", pr, first],
+  ["epic", "the epic is complete", epic, !first],
+  ["project", "the project is complete", project]
+];
+const building = n => until(
+  "It stops when the next PR has passed its tests and the AI review. You decide whether to merge it.",
+  `It merges each PR once tests and AI review are done, and stops when every PR in epic ${n} is merged.`,
+  "It merges every PR in every epic without waiting for you, and stops when the whole project is merged.");
+
+const STATES = {
+  noplan: { name: "A new project, no plan", screen: "setup", go: "Add a plan first", off: true, says: "Paste a plan below, or use tickets you already have on GitHub." },
+  plan: { name: "The plan is in", screen: "setup", go: "Write the docs", until: until(
+      "It writes the docs and stops when the docs PR is ready for you to read. No code.",
+      "It writes the docs, creates the epics and tickets, and builds all of epic 1 before it stops.",
+      "It writes the docs, creates the epics and tickets, and builds the whole project before it stops.", true),
+      next: v => v === "pr" ? "docs" : "running" },
+  docs: { name: "The docs PR is ready for review", screen: "review", go: "Merge docs, create tickets", until: until(
+      "It merges the docs, creates the epics and tickets, and stops when the first ticket's PR is ready for review.",
+      "It merges the docs, creates the epics and tickets, and stops when every PR in epic 1 is merged.",
+      "It merges the docs, creates the epics and tickets, and builds the whole project before it stops."),
+      next: () => "running",
+      review: ["PR #350: Project docs", "AI review done, tests passing", ["The plan did not say how to handle refunds. The docs assume the owner does them by hand."], ["Read the docs", "Open PR #350"]],
+      back: ["the PR is ready for review", "It rewrites the docs from your notes, reruns the tests, then waits for you. No tickets are created yet."] },
+  running: { name: "Building", screen: "queue", go: "Pause", label: "or keep going until", until: building(3), next: () => "paused", running: true, count: 5 },
+  paused: { name: "Paused halfway through a ticket", screen: "queue", go: "Carry on with #289", until: building(3), next: () => "running", count: 5 },
+  stuck: { name: "3 tickets stuck in a row", screen: "queue", go: "Carry on", until: building(3), next: () => "running", count: 5, stuck: true },
+  pr: { name: "A PR is ready for review", screen: "review", go: "Merge #351, start #290", until: building(3), next: () => "running", count: 5,
+      review: ["PR #351: Retry failed payments #289", "AI review done, 2 findings fixed, tests passing", ["The agent turned down 1 review finding. Read why."], ["View the diff", "Open PR #351", "Open chat"]],
+      back: ["the PR is ready for review", "It fixes PR #351 from your notes, reruns the tests, then waits for you. Nothing merges and #290 does not start."] },
+  epic: { name: "An epic is complete", screen: "review", go: "Start epic 4", until: building(4), next: () => "running", count: 12,
+      review: ["Epic 3 of 8: Checkout is complete", "11 PRs merged, 1 ticket skipped, tests passing on main", ["#291 was skipped. It needs a Mac to test.", "On PR #351 the agent turned down 1 review finding. Read why."], ["View the whole diff", "12 tickets and PRs"]],
+      back: ["the epic is complete", "It turns your notes into new tickets in epic 3, builds and merges them, then waits for you. Epic 4 does not start."] },
+  done: { name: "The project is complete", screen: "review", go: "All done", off: true, says: "Every PR in all 8 epics is merged. Read the report below, or type changes to keep going.", count: 12, epic: "Epic 8 of 8: Release",
+      review: ["my-shop is complete", "8 epics, 94 PRs merged, 2 tickets skipped", ["2 tickets were skipped. Read why.", "The agents turned down 7 review findings."], ["Read the report", "All epics and PRs"]],
+      back: ["the project is complete", "It turns your notes into new tickets, builds and merges them, then waits for you."] }
+};
+
+let state = "pr", chosen = null, want = null;
+
+function render() {
+  const s = STATES[state];
+  $("where").value = state;
+  chosen = null;
+  $("notes").value = "";
+  $("plan").value = state === "noplan" ? "" : "Build an online shop, starting with...";
+  $("epictitle").textContent = s.epic || "Epic 3 of 8: Checkout";
+  $("epiccount").textContent = "count" in s ? `${s.count} of 12 tickets done` : "No tickets yet";
+  $("bar").value = s.count || 0;
+  $("noreview").hidden = !!s.review;
+  $("hasreview").hidden = !s.review;
+  if (s.review) {
+    const [title, sub, worth, links] = s.review;
+    $("rtitle").textContent = title;
+    $("rsub").textContent = sub;
+    $("rworth").replaceChildren(...worth.map(t => Object.assign(document.createElement("li"), { textContent: t })));
+    $("rlinks").replaceChildren(...links.map(t => Object.assign(document.createElement("button"), { textContent: t })));
+  }
+  fillUntil(s.until);
+  if (want && s.until) $("until").value = want;
+  want = null;
+  tickets(s);
+  show(s.screen);
+  goBar();
+}
+
+function fillUntil(options) {
+  $("untilwrap").hidden = !options;
+  $("until").replaceChildren(...(options || []).map(([v, text, , pick]) => new Option(text, v, !!pick, !!pick)));
+}
+
+function goBar() {
+  const s = STATES[state], go = $("go");
+  let label = s.go, off = !!s.off, says = s.says;
+  $("untillabel").textContent = s.label || "until";
+  // Clearing the review notes puts the normal choices back before anything reads them.
+  if (chosen === "back" && !$("notes").value.trim()) { chosen = null; fillUntil(s.until); }
+  if (s.until && chosen !== "back") says = s.until.find(o => o[0] === $("until").value)[2];
+  if (s.running) says = "Working on #289, fixing tests, try 2 of 3. " + says + " Pause lets the current step finish first.";
+  if (s.stuck) {
+    const left = [...document.querySelectorAll("#tickets select")].filter(x => !x.value).length;
+    if (left) { off = true; label = left === 1 ? "Decide on 1 ticket first" : `Decide on ${left} tickets first`; says = "Three tickets in a row got stuck, so everything stopped. Choose what to do with each one below."; }
+  }
+  if (s.back && $("notes").value.trim()) {
+    label = "Send my changes back";
+    off = false;
+    says = s.back[1];
+    if (chosen !== "back") { chosen = "back"; fillUntil([["back", s.back[0], s.back[1], true]]); }
+  }
+  go.textContent = label;
+  go.disabled = off;
+  $("untilwrap").hidden = (!s.until && chosen !== "back") || off;
+  if ($("says").textContent !== says) $("says").textContent = says;
+}
+
+function tickets(s) {
+  const rows = s.stuck ? [
+    ["done", "#288 Add a shopping cart", "Merged"],
+    ["stuck", "#291 Fix Safari checkout: needs a Mac to test", "?"],
+    ["stuck", "#289 Retry failed payments: tests failed 3 times", "?"],
+    ["stuck", "#290 Add order history: the agent asked a question", "?"],
+    ["waiting", "#287 Email a receipt", ""]
+  ] : s.running || state === "paused" ? [
+    ["done", "#288 Add a shopping cart", "Merged"],
+    [s.running ? "running" : "paused", "#289 Retry failed payments: fixing tests, try 2 of 3", "chat"],
+    ["stuck", "#291 Fix Safari checkout: needs a Mac to test", "?"],
+    ["waiting", "#290 Add order history", ""],
+    ["waiting", "#287 Email a receipt", "After #289"]
+  ] : state === "pr" ? [
+    ["done", "#288 Add a shopping cart", "Merged"],
+    ["stuck", "#289 Retry failed payments: PR #351 is ready for your review", ""],
+    ["waiting", "#290 Add order history", ""],
+    ["waiting", "#287 Email a receipt", "After #289"]
+  ] : s.count === 12 ? [["done", "12 tickets", "Merged or skipped"]]
+    : [["", "Tickets show up here once they are created.", ""]];
+  $("tickets").replaceChildren(...rows.map(([st, text, extra]) => {
+    const li = document.createElement("li"), a = document.createElement("span"), b = document.createElement("span");
+    let c = document.createElement("span");
+    a.textContent = state === "pr" && st === "stuck" ? "yours" : st; a.className = "tag" + (st === "stuck" ? " stuck" : st === "running" ? " now" : "");
+    b.textContent = text; if (st === "running") b.className = "now";
+    if (extra === "?") {
+      c = document.createElement("select");
+      c.setAttribute("aria-label", "What to do with " + text.split(" ")[0]);
+      c.append(new Option("Decide...", ""), new Option("Try again with a note"), new Option("Skip it"), new Option("I did it by hand"));
+      c.onchange = goBar;
+    } else if (extra === "chat") { c = document.createElement("button"); c.textContent = "Open chat"; }
+    else { c.textContent = extra; c.className = "dim"; }
+    li.append(a, b, c);
+    return li;
+  }));
+}
+
+function show(name) {
+  for (const id of ["setup", "queue", "review"]) $(id).hidden = id !== name;
+  document.querySelectorAll("nav button").forEach(b => b.dataset.screen === name ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+}
+
+function pickStep(name) {
+  const [agent, inserts, text] = PROMPTS[name];
+  $("prompttitle").textContent = "Prompt: " + name;
+  $("prompt").value = text;
+  $("agent").value = agent;
+  $("inserts").replaceChildren(...inserts.map(i => {
+    const b = document.createElement("button");
+    b.textContent = i;
+    b.onclick = () => { const p = $("prompt"); p.setRangeText(`[${i}]`, p.selectionStart, p.selectionEnd, "end"); p.focus(); };
+    return b;
+  }));
+  document.querySelectorAll("#steps button").forEach(b => b.setAttribute("aria-pressed", b.textContent === name));
+}
+
+$("where").append(...Object.entries(STATES).map(([k, s]) => new Option(s.name, k)));
+$("steps").append(...STEP_ORDER.map(n => {
+  const li = document.createElement("li");
+  if (n[0] === "#") { li.className = "you"; li.textContent = n.slice(1); return li; }
+  if (!PROMPTS[n]) { li.className = "dim"; li.style.padding = "5px 11px"; li.textContent = n + " (no prompt, the app does it)"; return li; }
+  const b = document.createElement("button");
+  b.textContent = n; b.onclick = () => pickStep(n);
+  li.append(b);
+  return li;
+}));
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => show(b.dataset.screen));
+$("where").onchange = e => { state = e.target.value; render(); };
+$("until").onchange = goBar;
+$("notes").oninput = goBar;
+$("plan").oninput = e => { if (state === "noplan" && e.target.value.trim()) { const v = e.target.value; state = "plan"; render(); $("plan").value = v; } };
+$("go").onclick = () => {
+  if (chosen === "back") { state = state === "docs" ? "docs" : "running"; return render(); }
+  want = $("until").value;
+  state = STATES[state].next(want);
+  render();
+};
+
+pickStep("Review the PR");
+render();
+</script>
+</body>
+</html>
