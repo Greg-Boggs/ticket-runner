@@ -112,6 +112,8 @@ Not covered: merge conflicts, a review with no findings, and an agent that disag
 3. **Treat a `failed` thread as possibly waiting.** If the cause is a usage limit, wait for the reset. Do not count it as a failed attempt or a stuck ticket.
 4. **Recover a lost result by asking again**, and use GitHub to confirm what happened, as the plan already does.
 
+`gh` refuses to print a test log that contains colour codes unless it gets `--allow-escape-sequences`. The stage 1 script did not check for this, so the agent that fixed the failing test probably worked without the log.
+
 `gh` already covers the GitHub side: `issue create --parent --blocked-by`, `issue view --json subIssues,blockedBy`, and `pr merge --match-head-commit`. The first and last have been used for real, and the parent and blocker fields were read back correctly.
 
 ## Still to prove
