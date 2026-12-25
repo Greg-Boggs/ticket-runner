@@ -18,6 +18,9 @@ final readonly class T3
 {
     private const int SHORT_CALL_SECONDS = 60;
 
+    /** How many questions about models to ask at the same time. */
+    private const int AT_ONCE = 10;
+
     /**
      * How t3 words a request that it turned down before it started anything.
      */
@@ -111,6 +114,60 @@ final readonly class T3
         }
 
         return true;
+    }
+
+    /**
+     * Asks T3 about agents and models, without starting anything.
+     *
+     * No command does this. But T3 checks the agent, the model and the options before it looks at the base branch, so a
+     * start with impossible efforts gets the possible ones as its answer. If T3 does not know the agent, it skips those
+     * checks and only complains about the branch.
+     *
+     * @param list<array{string, string}> $questions agent and model
+     *
+     * @return list<ModelAnswer> in the same order
+     */
+    public function describe(string $project, array $questions): array
+    {
+        $answers = [];
+        foreach (array_chunk($questions, self::AT_ONCE) as $chunk) {
+            $running = [];
+            foreach ($chunk as [$agent, $model]) {
+                $process = $this->process([
+                    'start', $project, 'Nothing', '--worktree', 'ticket-runner/no-such-branch', '--branch', 'ticket-runner/never',
+                    '--provider', $agent, '--model', $model, '--option', 'effort=?', '--option', 'reasoningEffort=?',
+                ], self::SHORT_CALL_SECONDS);
+                $process->start();
+                $running[] = [$process, $agent, $model];
+            }
+            foreach ($running as [$process, $agent, $model]) {
+                try {
+                    $process->wait();
+                } catch (ProcessException $e) {
+                    throw new T3Exception($e->getMessage(), previous: $e);
+                }
+                $answers[] = self::answer(trim($process->getErrorOutput()), $agent, $model);
+            }
+        }
+
+        return $answers;
+    }
+
+    private static function answer(string $said, string $agent, string $model): ModelAnswer
+    {
+        $name = AgentChoice::name($agent);
+        if (str_contains($said, 'rejected options')) {
+            $found = preg_match('/Option (effort|reasoningEffort) must be one of: ([^.]+)/', $said, $match);
+
+            return 1 === $found ? new ModelAnswer(true, null, $match[1], explode(', ', trim($match[2]))) : new ModelAnswer(true);
+        }
+
+        return match (true) {
+            str_contains($said, 'is not advertised by provider') => new ModelAnswer(true, \sprintf('T3 Code does not offer the model "%s" for %s.', $model, $name)),
+            str_contains($said, 'is disabled for project') => new ModelAnswer(false, \sprintf('%s is turned off in T3 Code for this project.', $name)),
+            str_contains($said, 'does not resolve to a commit') => new ModelAnswer(false, \sprintf('%s is not ready in T3 Code. Check that it is installed, turned on and signed in there.', $name)),
+            default => throw new T3Exception('' === $said ? 'T3 returned nothing.' : $said),
+        };
     }
 
     /**

@@ -5,14 +5,18 @@ declare(strict_types=1);
 namespace App\Tests\Controller;
 
 use App\Go\StopAt;
+use App\Runner\AgentStep;
 use App\Runner\Happening;
 use App\Runner\RunnerLock;
+use App\Runner\StepSetting;
 use App\Storage\Database;
 use App\Storage\DataFolder;
 use App\Storage\GoStore;
 use App\Storage\JobStore;
 use App\Storage\ProjectStore;
+use App\Storage\StepSettingStore;
 use App\Storage\TicketStore;
+use App\T3\AgentChoice;
 use App\Ticket\StuckReason;
 use App\Ticket\TicketEvent;
 use App\Ticket\TicketProgress;
@@ -132,6 +136,7 @@ final class ProjectControllerTest extends WebTestCase
     public function testChoosingTickets(): void
     {
         $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->chooseAgents($project);
         $first = self::epics([5 => [6 => 'Six', 7 => 'Seven'], 8 => [9 => 'Nine']]);
         $this->fake('gh', $first, $first);
 
@@ -166,6 +171,7 @@ final class ProjectControllerTest extends WebTestCase
     public function testOnlyTicketsThatWereShownCanChange(): void
     {
         $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->chooseAgents($project);
         $this->projects->addTicket($project, 7, 'Seven', 5);
         $this->fake('gh', self::epics([5 => [6 => 'Six', 7 => 'Seven', 8 => 'Eight']]), self::epics([5 => [6 => 'Six']]));
 
@@ -180,6 +186,7 @@ final class ProjectControllerTest extends WebTestCase
     public function testNothingChangesWhenGitHubCannotBeAsked(): void
     {
         $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->chooseAgents($project);
         $this->projects->addTicket($project, 6, 'Six', 5);
         $this->fake('gh', ['exit' => 1, 'err' => 'No connection.']);
         $this->client->request('POST', '/projects/1/tickets', ['shown' => '6']);
@@ -191,6 +198,7 @@ final class ProjectControllerTest extends WebTestCase
     public function testTheQueueScreen(): void
     {
         $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->chooseAgents($project);
         $clock = new MockClock('2027-01-01');
         $tickets = new TicketStore($this->database, $clock);
         $jobs = new JobStore($this->database, $clock);
@@ -242,6 +250,7 @@ final class ProjectControllerTest extends WebTestCase
     public function testAnEpicWithAStuckTicketIsNotComplete(): void
     {
         $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->chooseAgents($project);
         foreach ([1, 2, 3, 4] as $number) {
             $this->projects->addTicket($project, $number, 'Ticket '.$number, 10);
         }
@@ -262,6 +271,7 @@ final class ProjectControllerTest extends WebTestCase
     public function testPressingGo(): void
     {
         $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->chooseAgents($project);
         $this->projects->addTicket($project, 6, 'Six', null);
         $go = new GoStore($this->database);
 
@@ -295,6 +305,7 @@ final class ProjectControllerTest extends WebTestCase
     public function testMovingAWaitingTicket(): void
     {
         $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->chooseAgents($project);
         foreach ([1 => 10, 2 => 10, 3 => 10, 4 => 10, 5 => 10, 6 => 20] as $number => $epic) {
             $this->projects->addTicket($project, $number, 'Ticket '.$number, $epic);
         }
@@ -373,6 +384,13 @@ final class ProjectControllerTest extends WebTestCase
         }
 
         return ['out' => [['data' => ['repository' => ['nameWithOwner' => 'example/shop', 'issues' => ['nodes' => $nodes]]]]]];
+    }
+
+    private function chooseAgents(int $project): void
+    {
+        foreach ([AgentStep::Build, AgentStep::Review] as $step) {
+            new StepSettingStore($this->database)->save($project, $step, new StepSetting(new AgentChoice('codex', 'some-model')));
+        }
     }
 
     /**

@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Go;
 
+use App\Runner\AgentStep;
 use App\Runner\Happening;
 use App\Runner\StuckInARow;
 use App\Storage\Database;
 use App\Storage\GoStore;
 use App\Storage\ProjectStore;
+use App\Storage\StepSettingStore;
 use App\Storage\TicketStore;
 use App\Ticket\TicketEvent;
 use App\Ticket\TicketMachine;
@@ -26,6 +28,7 @@ final readonly class GoButton
         private ProjectStore $projects,
         private TicketStore $tickets,
         private TicketMachine $machine,
+        private StepSettingStore $settings,
     ) {
     }
 
@@ -48,7 +51,7 @@ final readonly class GoButton
             [] === $rows => ['Choose tickets first', 'Nothing can start until you have chosen tickets.'],
             $undecided > 0 => [1 === $undecided ? 'Decide on 1 ticket first' : \sprintf('Decide on %d tickets first', $undecided), 'Three tickets in a row got stuck, so everything stopped. Choose what to do with each one below.'],
             null === $epic => ['All done', 'Every ticket is done or skipped.'],
-            default => null,
+            default => $this->withoutAgents($projectId),
         };
         if (null !== $off) {
             return $this->build($state, $token, false, $off[0], static fn (): string => $off[1]);
@@ -61,6 +64,23 @@ final readonly class GoButton
             static fn (StopAt $stopAt): string => self::button($rows, $epic, $stopAt),
             static fn (StopAt $stopAt): string => self::stops($stopAt, self::name($rows, $epic)),
         );
+    }
+
+    /**
+     * @return array{string, string}|null
+     */
+    private function withoutAgents(int $projectId): ?array
+    {
+        foreach (AgentStep::cases() as $step) {
+            if (!$step->carriesOn() && null === $this->settings->find($projectId, $step)) {
+                return ['Choose agents first', \sprintf('Nobody is chosen yet for the step "%s". You choose on the Setup page.', $step->label())];
+            }
+        }
+        foreach ($this->settings->problems($projectId) as $step => $problem) {
+            return ['Choose another agent first', \sprintf('The choice for "%s" does not work any more. %s You can change it on the Setup page.', AgentStep::from($step)->label(), $problem)];
+        }
+
+        return null;
     }
 
     /**
