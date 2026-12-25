@@ -98,6 +98,7 @@ final class SetupControllerTest extends WebTestCase
         self::assertSelectorTextContains('.good', 'It applies from the next job.');
         self::assertSame('gpt-9', $page->filter('#build-model option[selected]')->attr('value'));
         self::assertSame('high', $page->filter('#build-effort option[selected]')->attr('value'));
+        self::assertCount(4, $this->database->select('SELECT step FROM template'), 'New projects start with it.');
     }
 
     public function testNothingIsSavedIfOneChoiceIsWrong(): void

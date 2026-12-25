@@ -8,7 +8,8 @@
     <h1>Setup of {{ project.name }}</h1>
     <p><a href="{{ path('project', {project: project.id}) }}">All tickets</a></p>
     {% if down %}<p class="notice text" role="alert">T3 Code could not be asked, so nothing can be changed now. {{ down }}</p>{% endif %}
-    {% if saved %}<p class="notice good" role="status">Saved. It applies from the next job. An agent that is at work now is not affected.</p>{% endif %}
+    {% if saved %}<p class="notice good" role="status">Saved. It applies from the next job. An agent that is at work now is not affected. New projects start with this setup.</p>{% endif %}
+    {% if saved and leftOut %}<p class="notice">New projects get the original prompt for “{{ leftOut|join('”, “') }}”, because yours names your GitHub account or has a token in it.</p>{% endif %}
     <h2>The steps of a ticket</h2>
     <p>Everything works as it is, once you have chosen who builds and who reviews. The menus show what your T3 Code offers. You can change this at any time.</p>
     {% if not agents and not down %}<p class="notice">The list of models could not be read from T3 Code. Write the names as T3 Code uses them. They are checked when you save.</p>{% endif %}

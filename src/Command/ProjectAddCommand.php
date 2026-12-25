@@ -34,7 +34,7 @@ final readonly class ProjectAddCommand
 
             return Command::FAILURE;
         }
-        $io->success(\sprintf('Added project %d. Next, choose an agent: step:agent %1$d build <agent> <model>', $id));
+        $io->success(\sprintf('Added project %d. It starts with the setup you saved last. To choose another agent: step:agent %1$d build <agent> <model>', $id));
 
         return Command::SUCCESS;
     }
