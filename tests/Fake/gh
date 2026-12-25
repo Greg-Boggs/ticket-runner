@@ -1,0 +1,28 @@
+#!/usr/bin/env php
+<?php
+
+// Stands in for the gh command. It answers "auth token" from FAKE_GH_ACCOUNTS (a JSON map of account to token).
+// Other calls take the next entry from the file in FAKE_GH and are recorded in ".calls" with the token they used.
+
+declare(strict_types=1);
+
+$arguments = array_slice($argv, 1);
+if (['auth', 'token'] === array_slice($arguments, 0, 2)) {
+    $accounts = json_decode((string) getenv('FAKE_GH_ACCOUNTS'), true, flags: \JSON_THROW_ON_ERROR);
+    if (!isset($accounts[$arguments[3]])) {
+        fwrite(\STDERR, 'no oauth token found for github.com account '.$arguments[3]);
+        exit(1);
+    }
+    echo $accounts[$arguments[3]]."\n";
+    exit(0);
+}
+
+$script = (string) getenv('FAKE_GH');
+$replies = json_decode((string) file_get_contents($script), true, flags: \JSON_THROW_ON_ERROR);
+$reply = array_shift($replies) ?? throw new LogicException('The test did not expect another call to gh.');
+file_put_contents($script, json_encode($replies));
+file_put_contents($script.'.calls', json_encode(['arguments' => $arguments, 'token' => getenv('GH_TOKEN')])."\n", \FILE_APPEND);
+
+fwrite(\STDOUT, is_string($reply['out'] ?? '') ? $reply['out'] ?? '' : json_encode($reply['out']));
+fwrite(\STDERR, $reply['err'] ?? '');
+exit($reply['exit'] ?? 0);
