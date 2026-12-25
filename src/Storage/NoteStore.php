@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Storage;
 
 /**
- * Tickets that you asked for on the review page and that are not on GitHub yet.
+ * Tickets that you asked for, on the review page or by starting the docs, and that are not on GitHub yet.
  */
 final readonly class NoteStore
 {
@@ -14,11 +14,12 @@ final readonly class NoteStore
     }
 
     /**
-     * @param int $epic zero stands for no epic
+     * @param int  $epic   zero stands for no epic
+     * @param bool $isDocs for the ticket that writes the docs, which does not come from a review
      */
-    public function add(int $projectId, int $epic, string $title, string $body): void
+    public function add(int $projectId, int $epic, string $title, string $body, bool $isDocs = false): void
     {
-        $this->database->insert('note', ['project_id' => $projectId, 'epic_number' => $epic, 'title' => $title, 'body' => $body, 'mark' => bin2hex(random_bytes(8))]);
+        $this->database->insert('note', ['project_id' => $projectId, 'epic_number' => $epic, 'title' => $title, 'body' => $body, 'mark' => bin2hex(random_bytes(8)), 'kind' => $isDocs ? 'docs' : 'ticket']);
     }
 
     /**

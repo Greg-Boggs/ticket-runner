@@ -23,6 +23,16 @@ final readonly class Git
     }
 
     /**
+     * The files that a branch changed since it left another one. A file that was moved counts under both names.
+     *
+     * @return list<string>
+     */
+    public function changed(string $folder, string $from, string $to): array
+    {
+        return array_values(array_filter(explode("\0", $this->run($folder, ['diff', '--name-only', '--no-renames', '-z', $from.'...'.$to])), static fn (string $file): bool => '' !== $file));
+    }
+
+    /**
      * The address that the folder pushes to.
      */
     public function origin(string $folder): string

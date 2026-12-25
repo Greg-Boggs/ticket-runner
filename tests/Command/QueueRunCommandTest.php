@@ -302,6 +302,28 @@ final class QueueRunCommandTest extends KernelTestCase
         self::assertSame(['#30 is blocked by #9 (not chosen for this project).', '#31 is blocked by #9 (not chosen for this project).'], $go->get($this->project)->problems, 'It did not go on to the next epic.');
     }
 
+    public function testTheDocsBecomeATicketAndTheirMergeIsNotTheEndOfTheProject(): void
+    {
+        $this->projects->savePlan($this->project, 'A shop.');
+        $notes = new NoteStore($this->database);
+        $notes->add($this->project, 0, 'Write the docs', 'From the plan.', isDocs: true);
+        $this->fake('gh', ['out' => [[]]], ['out' => "https://github.com/example/shop/issues/1\n"], self::issue(1), self::issue(1), ['out' => []], $empty = ['out' => ['defaultBranchRef' => ['name' => '']]], $empty);
+        $go = new GoStore($this->database);
+        $go->go($this->project, StopAt::Pr, null);
+        $this->work();
+        self::assertSame([['number' => 1, 'kind' => 'docs']], $this->database->select('SELECT number, kind FROM ticket'));
+        self::assertSame([], $notes->all($this->project));
+        self::assertSame(['example/shop has no commits yet, so there is nothing to branch from. Push one first, for example with a README.'], $go->get($this->project)->problems);
+
+        $this->database->run("UPDATE ticket SET state = 'done'");
+        $this->fake('gh');
+        $go->go($this->project, StopAt::Project, null);
+        $this->work();
+        self::assertSame([], $go->get($this->project)->problems);
+        self::assertFalse($go->get($this->project)->going);
+        self::assertNull($this->stop(), 'There is no project to review yet.');
+    }
+
     public function testNothingElseStartsAfterNotesOnAPullRequest(): void
     {
         $five = $this->ticket(5);

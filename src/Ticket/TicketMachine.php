@@ -28,6 +28,7 @@ final class TicketMachine
                     : $this->stuck($now, StuckReason::NoTests),
                 TicketEvent::TestsFailed => $this->fixTests($now, $rules),
                 TicketEvent::TestsNeverFinished => $this->stuck($now, StuckReason::TestsNeverFinished),
+                TicketEvent::OtherFilesChanged => $this->stuck($now, StuckReason::NotOnlyDocs),
                 // Someone closed the PR while its tests ran.
                 TicketEvent::PrMissing => $this->stuck($now, StuckReason::PrMissing),
                 default => throw new InvalidTransition($now->state, $event),

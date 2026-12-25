@@ -27,6 +27,8 @@ final readonly class TestStep
     /** GitHub has short outages. This many failures in a row is something else. */
     private const int MAX_ERRORS = 10;
 
+    private const int MAX_FILES = 20;
+
     public function __construct(private GitHub $gitHub, private PullRequests $pullRequests, private ClockInterface $clock)
     {
     }
@@ -45,6 +47,10 @@ final readonly class TestStep
                 if ($pr->commit !== $commit) {
                     $commit = $pr->commit;
                     $since = $this->clock->now()->getTimestamp();
+                    $others = $ticket->isDocs ? $this->pullRequests->otherThanDocs($ticket, $commit) : [];
+                    if ([] !== $others) {
+                        return new Happening(TicketEvent::OtherFilesChanged, self::others($others), $pr->number);
+                    }
                 }
                 $checks = $this->gitHub->checks($ticket->repository, $commit);
                 $errors = 0;
@@ -74,5 +80,19 @@ final readonly class TestStep
             }
             $this->clock->sleep(self::POLL);
         }
+    }
+
+    /**
+     * @param list<string> $files
+     */
+    private static function others(array $files): string
+    {
+        $more = \count($files) - self::MAX_FILES;
+
+        return \sprintf(
+            "The PR may only change documentation, but it also changes:\n%s%s\nTry again with a note that says what to do about them.",
+            implode("\n", \array_slice($files, 0, self::MAX_FILES)),
+            $more > 0 ? \sprintf("\nand %d more", $more) : '',
+        );
     }
 }

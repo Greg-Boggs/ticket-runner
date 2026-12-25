@@ -228,6 +228,39 @@ final class TicketRunnerTest extends TestCase
         self::assertSame($this->head(), $ticket->testedCommit);
     }
 
+    public function testTheDocsAreWrittenFromThePlan(): void
+    {
+        $this->docs('docs/plan.md', 'README.md');
+        $this->gh(self::issue(), self::prs(), self::defaultBranch(), self::defaultBranch(), self::prs(self::pr()), self::prs(self::pr()), self::defaultBranch(), ...self::checks(), ...array_merge(...array_fill(0, 12, [self::prs(self::pr()), ...self::checks()])));
+        $this->t3(self::built(['pr' => 351, 'summary' => 'Wrote it.', 'try' => '', 'undone' => '']));
+
+        $ticket = $this->work();
+        self::assertSame(TicketState::Reviewing, $ticket->progress->state, 'A new project has no tests, and that is fine for its docs.');
+        self::assertIsString($prompt = $this->calls('t3')[0]['input']);
+        self::assertStringContainsString("# The plan\n\nA shop with [PR] in it.", $prompt);
+        self::assertSame(['docs'], array_column($this->database->select('SELECT step FROM job'), 'step'));
+
+        // The one who reviews it needs the plan too.
+        (new StepSettingStore($this->database))->save($this->project, AgentStep::Review, new StepSetting(new AgentChoice('claudeAgent', 'reviewer'), 30));
+        $this->gh(self::prs(self::pr()), self::issue(), ['out' => [[]]], []);
+        $this->t3(self::built(['findings' => []], 'mcp:2'));
+        $before = \count($this->calls('t3'));
+        self::assertSame(TicketState::ReadyForYou, $this->work(until: TicketState::ReadyForYou)->progress->state);
+        self::assertIsString($prompt = $this->calls('t3')[$before]['input']);
+        self::assertStringContainsString('A shop with [PR] in it.', $prompt);
+    }
+
+    public function testADocsPullRequestThatChangesOtherFilesIsStuck(): void
+    {
+        $this->docs('README.md', 'src/index.php', 'composer.json');
+        $this->testing();
+        $this->gh(self::prs(self::pr()), self::defaultBranch());
+
+        self::assertSame(StuckReason::NotOnlyDocs, $this->work()->progress->stuckReason);
+        self::assertStringContainsString("it also changes:\ncomposer.json\nsrc/index.php\n", $this->lastDetail());
+        self::assertStringNotContainsString('README.md', $this->lastDetail());
+    }
+
     public function testAShortGitHubOutageIsWaitedOut(): void
     {
         $this->database->run("UPDATE ticket SET state = 'testing'");
@@ -711,6 +744,19 @@ final class TicketRunnerTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
+    /**
+     * Makes the ticket the one for the docs, with a branch that changes these files.
+     */
+    private function docs(string ...$files): void
+    {
+        $this->database->run("UPDATE ticket SET kind = 'docs'");
+        new ProjectStore($this->database, $this->clock)->savePlan($this->project, 'A shop with [PR] in it.');
+        foreach ($files as $file) {
+            (new Filesystem())->dumpFile($this->folder.'/server/'.$file, 'x');
+        }
+        $this->shell('cd server && git add . && git commit -q -m docs');
+    }
+
     private function testing(): void
     {
         $this->database->run("UPDATE ticket SET state = 'testing', build_thread = 'mcp:1'");
@@ -805,7 +851,7 @@ final class TicketRunnerTest extends TestCase
         $gitHub = new GitHub(__DIR__.'/../Fake/gh', $this->clock);
         $prs = new PullRequests($gitHub, new Git());
         $agents = new AgentWork(new T3(__DIR__.'/../Fake/t3'), new JobStore($this->database, $this->clock), new TicketStore($this->database, $this->clock), new StepSettingStore($this->database), $this->clock, $this->events);
-        $prompts = new PromptWriter(new StepSettingStore($this->database), $gitHub);
+        $prompts = new PromptWriter(new StepSettingStore($this->database), new ProjectStore($this->database, $this->clock), $gitHub);
         $tickets = new TicketStore($this->database, $this->clock);
         $runner = new TicketRunner(
             $tickets,

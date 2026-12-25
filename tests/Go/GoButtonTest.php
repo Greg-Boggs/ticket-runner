@@ -147,6 +147,40 @@ final class GoButtonTest extends TestCase
         self::assertSame([], $this->store->get(1)->problems);
     }
 
+    public function testAPlanStartsWithTheDocs(): void
+    {
+        self::assertSame('Add a plan first', $this->button->bar(1)->choice(StopAt::Pr)->button);
+        $this->projects->savePlan(1, 'A shop.');
+        $bar = $this->button->bar(1);
+        self::assertTrue($bar->isOn);
+        self::assertSame('Write the docs', $bar->choice(StopAt::Pr)->button);
+        self::assertStringContainsString('stops when their PR is ready', $bar->choice(StopAt::Pr)->sentence);
+        self::assertStringContainsString('without waiting for you', $bar->choice(StopAt::Project)->sentence);
+
+        self::assertTrue($this->button->press(1, $bar->token, StopAt::Pr, GoAction::Go));
+        self::assertFalse($this->button->press(1, $bar->token, StopAt::Pr, GoAction::Go), 'A second click does nothing.');
+        $this->store->pause(1);
+        self::assertSame('Write the docs', $this->button->bar(1)->choice(StopAt::Pr)->button);
+        self::assertTrue($this->button->press(1, $this->button->bar(1)->token, StopAt::Pr, GoAction::Go));
+        $notes = new NoteStore($this->database);
+        self::assertSame(['docs'], array_column($notes->all(1), 'kind'), 'There is one ticket for the docs, however often you start.');
+
+        // The runner made the ticket.
+        $notes->remove((int) $notes->all(1)[0]['id']);
+        $this->store->pause(1);
+        $this->projects->addTicket(1, 1, 'Write the project docs from the plan', null, true);
+        self::assertSame('Write the docs', $this->button->bar(1)->choice(StopAt::Pr)->button);
+        $this->database->run("UPDATE ticket SET state = 'ready_for_you', pr_number = 2");
+        self::assertSame('Merge PR #2', $this->button->bar(1)->choice(StopAt::Pr)->button);
+        $this->database->run("UPDATE ticket SET state = 'done'");
+        self::assertFalse($this->button->bar(1)->isOn);
+        self::assertSame('Create the epics', $this->button->bar(1)->choice(StopAt::Pr)->button);
+
+        // You chose tickets yourself.
+        $this->projects->addTicket(1, 5, 'Ticket 5', null);
+        self::assertSame('Start #5', $this->button->bar(1)->choice(StopAt::Pr)->button);
+    }
+
     public function testNotesOnAPullRequestGoBackToItsTicket(): void
     {
         $this->tickets('10/1/ready_for_you 10/2/waiting');

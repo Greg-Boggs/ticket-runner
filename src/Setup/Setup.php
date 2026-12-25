@@ -29,7 +29,7 @@ final readonly class Setup
     /**
      * Saves the choices for all steps, or none of them if one is wrong.
      *
-     * @param array<string, array{agent: string, model: string, effort: string, prompt?: ?string, minutes?: ?string}> $choices by step. Without an agent, a step that carries on
+     * @param array<string, array{agent: string, model: string, effort: string, prompt?: ?string, minutes?: ?string}> $choices by step. Without an agent, a step that follows the build step
      *                                                                                                                         uses what the build step uses. Without a prompt or minutes, those stay as they are
      *
      * @return array<string, string> what is wrong, by step, or for example by "build.prompt" or "build.minutes"
@@ -48,7 +48,7 @@ final readonly class Setup
             if (isset($choice['minutes']) && (!ctype_digit($choice['minutes']) || $choice['minutes'] < 1 || $choice['minutes'] > self::MAX_MINUTES)) {
                 $problems[$step->value.'.minutes'] = \sprintf('Write a number of minutes from 1 to %d.', self::MAX_MINUTES);
             }
-            if ('' === $choice['agent'] && $step->carriesOn()) {
+            if ('' === $choice['agent'] && $step->followsBuild()) {
                 continue;
             }
             if ('' === $choice['agent'] || '' === $choice['model']) {

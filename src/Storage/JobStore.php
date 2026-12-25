@@ -148,14 +148,17 @@ final readonly class JobStore
     }
 
     /**
-     * What the last agent that did a step said about each ticket in a project, with the job's id as "job".
+     * What the last agent that did one of the steps said about each ticket in a project, with the job's id as "job".
      *
      * @return array<int, array<mixed>> by the ticket's id
      */
-    public function results(int $projectId, AgentStep $step): array
+    public function results(int $projectId, AgentStep ...$steps): array
     {
         $results = [];
-        foreach ($this->database->select('SELECT j.id, j.ticket_id, j.result FROM job j JOIN ticket t ON t.id = j.ticket_id WHERE t.project_id = :project AND j.step = :step AND j.result IS NOT NULL ORDER BY j.id', ['project' => $projectId, 'step' => $step->value]) as $row) {
+        foreach ($this->database->select('SELECT j.id, j.ticket_id, j.step, j.result FROM job j JOIN ticket t ON t.id = j.ticket_id WHERE t.project_id = :project AND j.result IS NOT NULL ORDER BY j.id', ['project' => $projectId]) as $row) {
+            if (!\in_array(AgentStep::from((string) $row['step']), $steps, true)) {
+                continue;
+            }
             $results[(int) $row['ticket_id']] = ['job' => (int) $row['id']] + (array) json_decode((string) $row['result'], true);
         }
 

@@ -26,7 +26,17 @@ final readonly class Ticket
         public ?string $testedCommit,
         /** What you wrote when you sent the ticket back, if that is the last thing that happened to it. */
         public ?string $note = null,
+        /** Whether this is the one that writes the project's docs. */
+        public bool $isDocs = false,
     ) {
+    }
+
+    /**
+     * The step that opens the PR.
+     */
+    public function firstStep(): AgentStep
+    {
+        return $this->isDocs ? AgentStep::Docs : AgentStep::Build;
     }
 
     /**

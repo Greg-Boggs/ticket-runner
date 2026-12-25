@@ -18,6 +18,9 @@ enum TicketEvent: string
     case NoTestsFound = 'no_tests_found';
     case TestsNeverFinished = 'tests_never_finished';
 
+    /** The PR is for the docs, and it changes something else too. */
+    case OtherFilesChanged = 'other_files_changed';
+
     case FixPushed = 'fix_pushed';
     case FixHadNoCommit = 'fix_had_no_commit';
     case FailureNotOurs = 'failure_not_ours';

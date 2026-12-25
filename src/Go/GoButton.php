@@ -25,6 +25,19 @@ use App\Ticket\TicketState;
  */
 final readonly class GoButton
 {
+    private const string DOCS_TITLE = 'Write the project docs from the plan';
+    private const string DOCS_BODY = <<<'BODY'
+        ## Why
+
+        The epics and tickets of the project come from its docs, so the docs come first.
+
+        ## Acceptance criteria
+
+        - [ ] The docs cover everything in the plan, and nothing in them contradicts it.
+        - [ ] Whatever the plan leaves open is written down as an assumption.
+        - [ ] Only documentation changes.
+        BODY;
+
     public function __construct(
         private Database $database,
         private GoStore $store,
@@ -54,25 +67,28 @@ final readonly class GoButton
 
         $undecided = \count(StuckInARow::find($this->tickets->projectHistory($projectId)));
         $off = match (true) {
-            [] === $rows && null === $this->projects->plan($projectId) => ['Add a plan first', 'Add a plan, or choose tickets that are already on GitHub.'],
-            [] === $rows => ['Write the docs', 'Your plan is saved, but the app cannot write docs yet. For now, choose tickets that are already on GitHub.'],
+            [] === $rows && [] === $notes && null === $this->projects->plan($projectId) => ['Add a plan first', 'Add a plan, or choose tickets that are already on GitHub.'],
             $undecided > 0 => [1 === $undecided ? 'Decide on 1 ticket first' : \sprintf('Decide on %d tickets first', $undecided), 'Three tickets in a row got stuck, so everything stopped. Choose what to do with each one below.'],
-            null === $epic && [] === $notes => ['All done', 'Every ticket is done or skipped.'],
+            self::isAfterDocs($rows) && [] === $notes => ['Create the epics', 'The docs are done, but the app cannot create epics yet. For now, choose tickets that are already on GitHub.'],
+            [] !== $rows && null === $epic && [] === $notes => ['All done', 'Every ticket is done or skipped.'],
             default => $this->withoutAgents($projectId),
         };
         if (null !== $off) {
             return $this->build($state, $token, false, $off[0], static fn (): string => $off[1]);
         }
 
+        $isDocs = [] === $rows || 'docs' === (self::first($rows, static fn (TicketState $is): bool => TicketState::Waiting === $is)['kind'] ?? '');
+
         return $this->build(
             $state,
             $token,
             true,
             static fn (StopAt $stopAt): string => match (true) {
+                $isDocs => 'Write the docs',
                 [] !== $notes => 1 === \count($notes) ? 'Make the ticket from your notes' : \sprintf('Make %d tickets from your notes', \count($notes)),
                 default => self::button($rows, (int) $epic, $stopAt),
             },
-            static fn (StopAt $stopAt): string => self::stops($stopAt, self::name($rows, $epic)),
+            static fn (StopAt $stopAt): string => $isDocs ? self::stopsAtDocs($stopAt) : self::stops($stopAt, self::name($rows, $epic)),
         );
     }
 
@@ -82,7 +98,7 @@ final readonly class GoButton
     private function withoutAgents(int $projectId): ?array
     {
         foreach (AgentStep::cases() as $step) {
-            if (!$step->carriesOn() && null === $this->settings->find($projectId, $step)) {
+            if (!$step->followsBuild() && null === $this->settings->find($projectId, $step)) {
                 return ['Choose agents first', \sprintf('Nobody is chosen yet for the step "%s". You choose on the Setup page.', $step->label())];
             }
         }
@@ -115,6 +131,10 @@ final readonly class GoButton
                 $ticket = $this->tickets->get((int) $ready['id']);
                 $step = $this->machine->next($ticket->progress, TicketEvent::YouApproved, new TicketRules(stopAtEachPr: true));
                 $this->tickets->advance($ticket, $step->progress, new Happening(TicketEvent::YouApproved));
+            }
+            if ([] === $rows && GoAction::Go === $action && [] === $this->notes->all($projectId)) {
+                // The runner makes the issue, so that it is made once whatever happens.
+                $this->notes->add($projectId, 0, self::DOCS_TITLE, self::DOCS_BODY, isDocs: true);
             }
             $this->store->go($projectId, $stopAt, self::epicWith($this->notes->all($projectId), $rows));
 
@@ -204,6 +224,23 @@ final readonly class GoButton
         return $isUntouched && 0 !== (int) $next['epic_number']
             ? \sprintf('Start epic %d', array_search((int) $next['epic_number'], self::epics($rows), true) + 1)
             : \sprintf('Start #%d', $next['number']);
+    }
+
+    /**
+     * Whether the docs are done and there is nothing else yet.
+     *
+     * @param list<array<string, scalar|null>> $rows
+     */
+    public static function isAfterDocs(array $rows): bool
+    {
+        return [] !== $rows && array_all($rows, static fn (array $row): bool => 'docs' === $row['kind'] && TicketState::from((string) $row['state'])->isOver());
+    }
+
+    private static function stopsAtDocs(StopAt $stopAt): string
+    {
+        return StopAt::Pr === $stopAt
+            ? 'It writes the docs, and stops when their PR is ready for you to read. It writes no code.'
+            : 'It writes the docs, and merges their PR without waiting for you. It writes no code.';
     }
 
     private static function stops(StopAt $stopAt, string $epic): string
