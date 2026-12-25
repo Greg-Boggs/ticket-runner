@@ -16,7 +16,7 @@ final readonly class JobStore
     {
     }
 
-    public function start(int $ticketId, string $step, int $attempt, string $prompt, string $agent, string $model, ?string $effort, ?string $commit = null, ?string $thread = null, ?int $runs = null): int
+    public function start(int $ticketId, string $step, int $attempt, string $prompt, string $agent, string $model, ?string $effort, ?string $commit = null, ?string $thread = null, ?int $runs = null, ?int $epic = null): int
     {
         return $this->database->insert('job', [
             'ticket_id' => $ticketId,
@@ -30,6 +30,7 @@ final readonly class JobStore
             'visit' => $this->visit($ticketId),
             'commit_before' => $commit,
             'runs_before' => $runs,
+            'epic' => $epic,
             'started_at' => $this->now(),
         ]);
     }

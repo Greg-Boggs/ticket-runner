@@ -29,6 +29,7 @@ use App\Runner\TestStep;
 use App\Runner\Ticket;
 use App\Runner\TicketRunner;
 use App\Runner\Worktrees;
+use App\Setup\Computer;
 use App\Storage\Database;
 use App\Storage\DataFolder;
 use App\Storage\FindingStore;
@@ -851,7 +852,7 @@ final class TicketRunnerTest extends TestCase
         $gitHub = new GitHub(__DIR__.'/../Fake/gh', $this->clock);
         $prs = new PullRequests($gitHub, new Git());
         $agents = new AgentWork(new T3(__DIR__.'/../Fake/t3'), new JobStore($this->database, $this->clock), new TicketStore($this->database, $this->clock), new StepSettingStore($this->database), $this->clock, $this->events);
-        $prompts = new PromptWriter(new StepSettingStore($this->database), new ProjectStore($this->database, $this->clock), $gitHub);
+        $prompts = new PromptWriter(new StepSettingStore($this->database), new ProjectStore($this->database, $this->clock), $gitHub, new Computer());
         $tickets = new TicketStore($this->database, $this->clock);
         $runner = new TicketRunner(
             $tickets,

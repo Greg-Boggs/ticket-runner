@@ -31,6 +31,7 @@ enum TicketEvent: string
 
     /** The docs are done, and an agent split the project into epics. */
     case EpicsWritten = 'epics_written';
+    case TicketsWritten = 'tickets_written';
 
     case Merged = 'merged';
     case HeadMoved = 'head_moved';

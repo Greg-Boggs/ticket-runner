@@ -150,18 +150,51 @@ final readonly class ProjectStore
     }
 
     /**
-     * The epics that the app made from the docs. They were made in the order in which they have to be built.
+     * The epics that the app made from the docs, in the order in which they have to be built. One that you closed or took all
+     * tickets out of does not count.
      *
      * @return array<int, string> the titles, by number
      */
     public function plannedEpics(int $projectId): array
     {
         $epics = [];
-        foreach ($this->database->select('SELECT number, title FROM epic WHERE project_id = :project AND planned ORDER BY number', ['project' => $projectId]) as $row) {
+        foreach ($this->database->select(
+            'SELECT number, title FROM epic e WHERE project_id = :project AND planned AND (NOT ticketed
+                OR EXISTS (SELECT 1 FROM ticket t WHERE t.project_id = e.project_id AND t.epic_number = e.number)
+                OR EXISTS (SELECT 1 FROM note n WHERE n.project_id = e.project_id AND n.epic_number = e.number)) ORDER BY number',
+            ['project' => $projectId],
+        ) as $row) {
             $epics[(int) $row['number']] = (string) $row['title'];
         }
 
         return $epics;
+    }
+
+    /**
+     * Whether the docs were ever split into epics.
+     */
+    public function isSplit(int $projectId): bool
+    {
+        return [] !== $this->database->select('SELECT 1 FROM epic WHERE project_id = :project AND planned LIMIT 1', ['project' => $projectId]);
+    }
+
+    /**
+     * The first epic that the app made and that still needs its tickets. If you chose tickets of it yourself, it has them.
+     */
+    public function epicWithoutTickets(int $projectId): ?int
+    {
+        $row = $this->database->select(
+            'SELECT number FROM epic e WHERE project_id = :project AND planned AND NOT ticketed
+             AND NOT EXISTS (SELECT 1 FROM ticket t WHERE t.project_id = e.project_id AND t.epic_number = e.number) ORDER BY number LIMIT 1',
+            ['project' => $projectId],
+        )[0] ?? null;
+
+        return null === $row ? null : (int) $row['number'];
+    }
+
+    public function hasTickets(int $projectId, int $epic): void
+    {
+        $this->database->run('UPDATE epic SET ticketed = 1 WHERE project_id = :project AND number = :number', ['project' => $projectId, 'number' => $epic]);
     }
 
     public function plan(int $projectId): ?string

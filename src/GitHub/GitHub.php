@@ -349,17 +349,28 @@ final readonly class GitHub
     /**
      * Creates an issue, once. The mark goes into its text, so that a second call finds the first issue.
      *
+     * @param list<int> $blockers the issues that have to be closed first
+     *
      * @return int its number
      */
-    public function createIssue(Repository $repository, string $title, string $text, string $mark, ?int $parent): int
+    public function createIssue(Repository $repository, string $title, string $text, string $mark, ?int $parent, array $blockers = []): int
     {
         $mark = \sprintf('<!-- ticket-runner: %s -->', $mark);
         foreach (self::rows($this->json($repository, ['issue', 'list', '--repo', $repository->name, '--state', 'all', '--limit', '100', '--json', 'number,body'])) as $issue) {
             if (str_contains(\is_string($issue['body'] ?? null) ? $issue['body'] : '', $mark)) {
                 $number = self::int($issue, 'number');
-                // gh adds the parent after it has made the issue, so that part may be missing.
-                if (null !== $parent && $parent !== $this->issue($repository, $number)->parent) {
-                    $this->output($repository, ['issue', 'edit', (string) $number, '--repo', $repository->name, '--parent', (string) $parent]);
+                if (null === $parent && [] === $blockers) {
+                    return $number;
+                }
+                // gh adds these after it has made the issue, so they may be missing.
+                $there = $this->issue($repository, $number);
+                $missing = array_values(array_filter($blockers, static fn (int $blocker): bool => !\in_array('#'.$blocker, $there->openBlockers, true)));
+                $changes = [
+                    ...(null === $parent || $parent === $there->parent ? [] : ['--parent', (string) $parent]),
+                    ...([] === $missing ? [] : ['--add-blocked-by', implode(',', $missing)]),
+                ];
+                if ([] !== $changes) {
+                    $this->output($repository, ['issue', 'edit', (string) $number, '--repo', $repository->name, ...$changes]);
                 }
 
                 return $number;
@@ -367,7 +378,7 @@ final readonly class GitHub
         }
         $address = $this->output(
             $repository,
-            ['issue', 'create', '--repo', $repository->name, '--title', $title, '--body-file', '-', ...(null === $parent ? [] : ['--parent', (string) $parent])],
+            ['issue', 'create', '--repo', $repository->name, '--title', $title, '--body-file', '-', ...(null === $parent ? [] : ['--parent', (string) $parent]), ...([] === $blockers ? [] : ['--blocked-by', implode(',', $blockers)])],
             $text."\n\n".$mark,
         );
 

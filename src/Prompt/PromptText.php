@@ -48,6 +48,21 @@ final class PromptText
 
                 Do not change any files, and do not create anything on GitHub. The app makes the issues from your answer. Nobody is watching, so decide for yourself instead of asking.
                 PROMPT,
+            AgentStep::Tickets => <<<'PROMPT'
+                Split the epic [epic] of [repository] into tickets. The epic is at the end. You are in a new worktree with the latest [main branch], and the project's documentation is in README.md and docs/.
+
+                Another agent does each ticket on its own, in one PR, and sees only that ticket and the repository. So each ticket has to be clear without the others, small enough for one PR, and leave the project working. Together the tickets cover the whole epic, and nothing outside it. Use as few as make sense.
+
+                Say in each ticket why it is needed, what is in it and what is not. Give it acceptance criteria that are end states and not steps, and that an agent can check on this computer: [computer]. Do not ask for anything that needs an account, a secret, a purchase or a person.
+
+                Put the tickets in the order in which they have to be done. Say which ones have to wait for an earlier one, and only where they really need its code. These are the epics, in the order in which they are built, with the tickets they have so far:
+
+                [all epics]
+
+                Do not change any files, and do not create anything on GitHub. The app makes the issues from your answer. Nobody is watching, so decide for yourself instead of asking.
+
+                [epic text]
+                PROMPT,
             AgentStep::Build => <<<'PROMPT'
                 Do GitHub issue [ticket] in [repository]. Do not start any other ticket.
 

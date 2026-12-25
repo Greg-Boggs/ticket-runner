@@ -11,6 +11,7 @@ enum AgentStep: string
 {
     case Docs = 'docs';
     case Epics = 'epics';
+    case Tickets = 'tickets';
     case Build = 'build';
     case FixTests = 'fix_tests';
     case Review = 'review';
@@ -22,6 +23,7 @@ enum AgentStep: string
         return match ($this) {
             self::Docs => 'Write the docs',
             self::Epics => 'Create the epics',
+            self::Tickets => 'Create the tickets',
             self::Build => 'Do the ticket',
             self::FixTests => 'Fix the tests',
             self::Review => 'Review the PR',
@@ -37,16 +39,24 @@ enum AgentStep: string
     {
         return match ($this) {
             self::FixTests, self::FixReview, self::FixConflict => true,
-            self::Docs, self::Epics, self::Build, self::Review => false,
+            self::Docs, self::Epics, self::Tickets, self::Build, self::Review => false,
         };
     }
 
     /**
-     * Whether the step is done once for the project. The ticket for the docs stands for it.
+     * Whether the step is about the whole project. The ticket for the docs stands for it.
      */
     public function isAboutProject(): bool
     {
-        return self::Docs === $this || self::Epics === $this;
+        return self::Docs === $this || $this->isPlanning();
+    }
+
+    /**
+     * Whether the step splits up the project after its docs are merged.
+     */
+    public function isPlanning(): bool
+    {
+        return self::Epics === $this || self::Tickets === $this;
     }
 
     /**
