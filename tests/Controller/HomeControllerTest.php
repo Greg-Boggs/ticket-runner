@@ -14,6 +14,6 @@ final class HomeControllerTest extends WebTestCase
         $client->request('GET', '/');
 
         self::assertResponseIsSuccessful();
-        self::assertSelectorTextSame('h1', 'Ticket Runner');
+        self::assertSelectorTextSame('h1', 'Wrong');
     }
 }
