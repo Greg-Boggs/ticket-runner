@@ -8,10 +8,13 @@ use App\T3\AgentChoice;
 
 final readonly class StepSetting
 {
+    /** In seconds. */
+    public const int TIME_LIMIT = 7200;
+
     public function __construct(
         public AgentChoice $agent,
         /** In seconds. */
-        public int $timeLimit = 7200,
+        public int $timeLimit = self::TIME_LIMIT,
     ) {
     }
 }

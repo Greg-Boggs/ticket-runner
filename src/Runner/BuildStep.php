@@ -6,7 +6,7 @@ namespace App\Runner;
 
 use App\Git\Git;
 use App\GitHub\GitHub;
-use App\GitHub\Issue;
+use App\Prompt\PromptWriter;
 use App\Ticket\TicketEvent;
 
 /**
@@ -30,6 +30,7 @@ final readonly class BuildStep
         private PullRequests $pullRequests,
         private Git $git,
         private AgentWork $agents,
+        private PromptWriter $prompts,
     ) {
     }
 
@@ -73,10 +74,10 @@ final readonly class BuildStep
 
     private function start(Ticket $ticket): Work
     {
-        $issue = $this->gitHub->issue($ticket->repository, $ticket->number);
+        $prompt = $this->prompts->write($ticket, AgentStep::Build);
         $base = $this->git->latest($ticket->folder, $this->gitHub->defaultBranch($ticket->repository));
 
-        return $this->agents->start($ticket, AgentStep::Build, $base, self::prompt($ticket, $issue), self::RESULT);
+        return $this->agents->start($ticket, AgentStep::Build, $base, $prompt, self::RESULT);
     }
 
     private function confirm(Ticket $ticket): Happening
@@ -96,23 +97,6 @@ final readonly class BuildStep
             When the work is done and the tests pass, push the branch {$ticket->branch()}. Make sure that it has one open PR against the default branch, with "Closes #{$ticket->number}" in its description. Do not merge it.
 
             Nobody is watching, so make reasonable decisions yourself. If something in the ticket cannot be done here, leave it out and report it as undone.
-            PROMPT;
-    }
-
-    private static function prompt(Ticket $ticket, Issue $issue): string
-    {
-        return <<<PROMPT
-            Do GitHub issue #{$ticket->number} in {$ticket->repository->name}. Do not start any other ticket.
-
-            You are in a new worktree on the branch {$ticket->branch()}. Stay on it. Follow the repository's own instructions, and run its tests before you finish.
-
-            When the work is done, push this branch and open one PR against the default branch, with "Closes #{$ticket->number}" in its description. Do not merge it.
-
-            Nobody is watching, so make reasonable decisions yourself. If something in the ticket cannot be done here, leave it out and report it as undone.
-
-            # {$issue->title}
-
-            {$issue->body}
             PROMPT;
     }
 }

@@ -9,10 +9,10 @@
     <p><a href="{{ path('project', {project: project.id}) }}">All tickets</a></p>
     {% if down %}<p class="notice text" role="alert">T3 Code could not be asked, so nothing can be changed now. {{ down }}</p>{% endif %}
     {% if saved %}<p class="notice good" role="status">Saved. It applies from the next job. An agent that is at work now is not affected.</p>{% endif %}
-    <h2>Who does each step</h2>
-    <p>The menus show what your T3 Code offers. You can change this at any time.</p>
+    <h2>The steps of a ticket</h2>
+    <p>Everything works as it is, once you have chosen who builds and who reviews. The menus show what your T3 Code offers. You can change this at any time.</p>
     {% if not agents and not down %}<p class="notice">The list of models could not be read from T3 Code. Write the names as T3 Code uses them. They are checked when you save.</p>{% endif %}
-    <form id="setup" action="{{ path('setup_save', {project: project.id}) }}" method="post" data-agents="{{ agents|json_encode }}">
+    <form id="setup" action="{{ path('setup_save', {project: project.id}) }}" method="post" data-preview="{{ path('setup_preview', {project: project.id}) }}" data-agents="{{ agents|json_encode }}">
         {% for step in steps %}
             {% set choice = choices[step.value] %}
             {% set problem = problems[step.value] ?? null %}
@@ -22,7 +22,7 @@
             {% set state %}{% if problem %} aria-invalid="true"{% endif %}{% if about %} aria-describedby="{{ about|trim }}"{% endif %}{% endset %}
             <fieldset class="step" data-carries-on="{{ step.carriesOn ? 'yes' : 'no' }}">
                 <legend>{{ step.label }}</legend>
-                {% if problem %}<p class="problem" id="{{ step.value }}-problem">{{ problem }}</p>{% endif %}
+                {% if problem %}<p class="problem" id="{{ step.value }}-problem" data-about-agent>{{ problem }}</p>{% endif %}
                 {% if step.carriesOn %}<p class="dim" id="{{ step.value }}-help">This step carries on in the chat that built the ticket.</p>{% endif %}
                 <div class="menus">
                     <div class="field">
@@ -69,6 +69,33 @@
                     </div>
                 </div>
                 <button type="button" class="quiet" data-copy hidden>Use for every step<span class="unseen">: what is chosen for “{{ step.label }}”</span></button>
+                {% set id = step.value ~ '-prompt' %}
+                {% set wrong = {prompt: problems[step.value ~ '.prompt'] ?? null, minutes: problems[step.value ~ '.minutes'] ?? null} %}
+                <details{{ wrong.prompt or wrong.minutes ? ' open' }}>
+                    <summary>Prompt and time limit<span class="unseen"> of “{{ step.label }}”</span>{% if choice.prompt != step.original %} <span class="dim">(your own prompt)</span>{% endif %}</summary>
+                    <div class="field">
+                        <label for="{{ id }}">Prompt</label>
+                        {% if wrong.prompt %}<p class="problem" id="{{ id }}-problem">{{ wrong.prompt }}</p>{% endif %}
+                        <textarea id="{{ id }}" class="prompt" name="{{ step.value }}[prompt]" rows="10"{% if wrong.prompt %} aria-invalid="true"{{ problems|keys|first == step.value ~ '.prompt' ? ' autofocus' }}{% endif %} aria-describedby="{{ wrong.prompt ? id ~ '-problem ' }}{{ id }}-help">
+{{ choice.prompt }}</textarea>
+                        <p class="dim" id="{{ id }}-help">The app fills in the words in square brackets when it sends this. It adds the format of the answer by itself.</p>
+                    </div>
+                    <div class="insert" role="group" aria-label="Insert into the prompt" hidden>
+                        <span aria-hidden="true">Insert</span>
+                        {% for placeholder in step.placeholders %}<button type="button" class="quiet" data-insert="{{ placeholder.written }}" title="{{ placeholder.help }}">{{ placeholder.value }}</button>{% endfor %}
+                    </div>
+                    <div class="choices" data-scripted hidden>
+                        <button type="button" class="quiet" data-try="{{ step.value }}">Preview with a real ticket</button>
+                        <button type="button" class="quiet" data-original="{{ step.original }}">Restore the original</button>
+                    </div>
+                    <div class="preview" role="status"></div>
+                    <div class="field">
+                        <label for="{{ step.value }}-minutes">Time limit in minutes</label>
+                        {% if wrong.minutes %}<p class="problem" id="{{ step.value }}-minutes-problem">{{ wrong.minutes }}</p>{% endif %}
+                        <input type="number" id="{{ step.value }}-minutes" name="{{ step.value }}[minutes]" value="{{ choice.minutes }}" min="1" max="{{ maxMinutes }}" required aria-describedby="{{ wrong.minutes ? step.value ~ '-minutes-problem ' }}{{ step.value }}-minutes-help"{% if wrong.minutes %} aria-invalid="true"{% endif %}>
+                        <p class="dim" id="{{ step.value }}-minutes-help">An agent that takes longer than this gets stuck, and waits for you.</p>
+                    </div>
+                </details>
             </fieldset>
         {% endfor %}
         <p id="said" role="status"></p>

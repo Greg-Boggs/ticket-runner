@@ -40,7 +40,7 @@ function showEfforts(step, wanted) {
 
 // A complaint is about what was chosen before.
 function settle(step) {
-    step.querySelector('.problem')?.remove();
+    step.querySelector('[data-about-agent]')?.remove();
     for (const menu of parts(step)) {
         menu.removeAttribute('aria-invalid');
     }
@@ -76,6 +76,9 @@ if (Object.keys(agents).length) {
     form.addEventListener('change', event => {
         const step = event.target.closest('.step');
         const [agent, model, effort] = parts(step);
+        if (![agent, model, effort].includes(event.target)) {
+            return;
+        }
         if (event.target === agent) {
             showModels(step);
         }
@@ -100,3 +103,74 @@ if (Object.keys(agents).length) {
     });
     showCopyButtons();
 }
+
+function put(text, box, from, to) {
+    box.setRangeText(text, from, to, 'end');
+    box.focus();
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+async function preview(button, box, place) {
+    button.disabled = true;
+    place.textContent = 'Asking GitHub about the ticket…';
+    try {
+        const answer = await fetch(form.dataset.preview, { method: 'POST', body: new URLSearchParams({ step: button.dataset.try, prompt: box.value }), signal: AbortSignal.timeout(60_000) });
+        const { ticket, text, notes, problem } = await answer.json();
+        if (problem) {
+            place.replaceChildren(line(problem, 'problem'));
+            return;
+        }
+        const message = document.createElement('pre');
+        message.textContent = text;
+        // It can be too long to see at once, and a keyboard can only scroll what it can reach.
+        message.tabIndex = 0;
+        place.replaceChildren(line(`This is what the agent would get for #${ticket}:`), ...notes.map(note => line(note, 'dim')), message);
+    } catch {
+        place.replaceChildren(line('Ticket Runner did not answer. Try again.', 'problem'));
+    } finally {
+        button.disabled = false;
+        // A button that is off loses the focus.
+        if (document.activeElement === document.body) {
+            button.focus();
+        }
+    }
+}
+
+function line(text, name = '') {
+    const element = document.createElement('p');
+    element.className = name;
+    element.textContent = text;
+    return element;
+}
+
+for (const hidden of form.querySelectorAll('.insert, [data-scripted]')) {
+    hidden.hidden = false;
+}
+
+form.addEventListener('click', event => {
+    const button = event.target.closest('[data-insert], [data-try], [data-original]');
+    if (!button) {
+        return;
+    }
+    const step = button.closest('.step');
+    const box = step.querySelector('.prompt');
+    if (button.dataset.insert) {
+        put(button.dataset.insert, box, box.selectionStart, box.selectionEnd);
+    } else if (button.dataset.try) {
+        preview(button, box, step.querySelector('.preview'));
+    } else {
+        put(button.dataset.original, box, 0, box.value.length);
+    }
+});
+
+// The complaint and the preview are about the text as it was.
+form.addEventListener('input', event => {
+    if (event.target.matches('.prompt')) {
+        document.getElementById(`${event.target.id}-problem`)?.remove();
+        event.target.removeAttribute('aria-invalid');
+        event.target.closest('.step').querySelector('.preview').replaceChildren();
+    }
+});
+
+// The browser cannot point at a field that is folded away.
+form.addEventListener('invalid', event => event.target.closest('details')?.setAttribute('open', ''), true);

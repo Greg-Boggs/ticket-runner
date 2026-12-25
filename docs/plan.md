@@ -82,11 +82,13 @@ The wireframe shows all three. The line at the top lets you jump to any point in
 
 ### Setup
 
-You choose the repository, then paste a plan or pick a file. Below that is the list of steps. Click a step to edit its prompt in a text box and set its time limit.
+You choose the repository, then paste a plan or pick a file. Below that is the list of steps. Open a step to edit its prompt in a text box and set its time limit.
 
 **You choose the agent for each step, on this screen.** Each step has three menus: agent, model and effort. The list of steps shows every choice at a glance, and one button copies a choice to every step. The menus offer what your T3 has available, so nothing is hard-coded to Claude or Codex. Model names come from a file T3 keeps. The app asks T3 about each one, shows only those that you have, and asks again once a day or when you say so. T3 itself checks each choice before it is saved. If T3 stops offering a model that you chose, Setup says so and Go stays off until you pick another. You can change a choice while the queue runs, and it applies from the next job. The steps that fix tests, the review or a merge conflict carry on in the chat that built the ticket, so they start as "same as Do the ticket". They can also use another agent, which then reads the same chat.
 
-Every step starts with a working prompt. Buttons above the text box insert the ticket, PR, test log or review findings, so you never have to remember placeholder names. A preview shows the exact text the agent will get, filled in with a real ticket.
+Every step starts with a working prompt. Words in square brackets, such as `[ticket]` or `[test log]`, are filled in when the app sends it. Buttons below the text box insert them, so you never have to remember their names. A name that the app does not know cannot be saved. A preview shows the exact text the agent will get, filled in with a real ticket. It says so if it had to make something up, such as review findings when no ticket has any. You can always restore the original prompt.
+
+Two short messages cannot be edited: the one that asks an agent to carry on with a build that stopped halfway, and the one that goes along with your note when there is nothing else to fix. The app also adds where the branch is now, your note, and the format of the answer.
 
 Your setup is saved as a template. A new project starts from your last template.
 

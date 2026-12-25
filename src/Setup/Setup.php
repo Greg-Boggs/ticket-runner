@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Setup;
 
 use App\Project\Project;
+use App\Prompt\PromptText;
 use App\Runner\AgentStep;
 use App\Runner\StepSetting;
 use App\Storage\Database;
@@ -15,10 +16,12 @@ use App\T3\T3;
 use App\T3\T3Exception;
 
 /**
- * Who does each step. T3 has the last word on every choice.
+ * Who does each step, with which prompt and for how long at most. T3 has the last word on every agent.
  */
 final readonly class Setup
 {
+    public const int MAX_MINUTES = 24 * 60;
+
     public function __construct(private Database $database, private ProjectStore $projects, private StepSettingStore $settings, private T3 $t3)
     {
     }
@@ -26,9 +29,10 @@ final readonly class Setup
     /**
      * Saves the choices for all steps, or none of them if one is wrong.
      *
-     * @param array<string, array{agent: string, model: string, effort: string}> $choices by step. Without an agent, a step that carries on uses what the build step uses
+     * @param array<string, array{agent: string, model: string, effort: string, prompt?: ?string, minutes?: ?string}> $choices by step. Without an agent, a step that carries on
+     *                                                                                                                         uses what the build step uses. Without a prompt or minutes, those stay as they are
      *
-     * @return array<string, string> what is wrong, by step
+     * @return array<string, string> what is wrong, by step, or for example by "build.prompt" or "build.minutes"
      *
      * @throws T3Exception
      */
@@ -38,6 +42,12 @@ final readonly class Setup
         $chosen = [];
         foreach (AgentStep::cases() as $step) {
             $choice = $choices[$step->value] ?? ['agent' => '', 'model' => '', 'effort' => ''];
+            if (isset($choice['prompt']) && null !== $problem = PromptText::problem($step, $choice['prompt'])) {
+                $problems[$step->value.'.prompt'] = $problem;
+            }
+            if (isset($choice['minutes']) && (!ctype_digit($choice['minutes']) || $choice['minutes'] < 1 || $choice['minutes'] > self::MAX_MINUTES)) {
+                $problems[$step->value.'.minutes'] = \sprintf('Write a number of minutes from 1 to %d.', self::MAX_MINUTES);
+            }
             if ('' === $choice['agent'] && $step->carriesOn()) {
                 continue;
             }
@@ -67,12 +77,21 @@ final readonly class Setup
             return $problems;
         }
 
-        $this->database->transaction(function () use ($project, $settings): void {
+        $this->database->transaction(function () use ($project, $settings, $choices): void {
             foreach (AgentStep::cases() as $step) {
                 if (isset($settings[$step->value])) {
                     $this->settings->save($project->id, $step, $settings[$step->value]);
                 } else {
                     $this->settings->remove($project->id, $step);
+                }
+                $prompt = $choices[$step->value]['prompt'] ?? null;
+                if (null !== $prompt) {
+                    // The original is not saved, so it can get better in a new version of the app.
+                    $this->settings->savePrompt($project->id, $step, PromptText::original($step) === $prompt ? null : $prompt);
+                }
+                $minutes = $choices[$step->value]['minutes'] ?? null;
+                if (null !== $minutes) {
+                    $this->settings->saveTimeLimit($project->id, $step, 60 * (int) $minutes);
                 }
             }
         });
