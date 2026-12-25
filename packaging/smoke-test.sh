@@ -23,19 +23,29 @@ ls -d "$HOME"/.cache/ticket-runner/frankenphp_* > /dev/null || fail 'the app is 
 ticket-runner about | grep -q 'Environment *prod' || fail 'a command does not work'
 ticket-runner no-such-command > /dev/null 2>&1 && fail 'a failed command must end with an error'
 
-ticket-runner serve --port 47899 > serve.log 2>&1 &
+ticket-runner > serve.log 2>&1 &
 server=$!
 page=
 for _ in $(seq 100); do
-    page=$(curl -fs http://127.0.0.1:47899/ || true)
+    page=$(curl -fs http://127.0.0.1:47800/ || true)
     [ -z "$page" ] || break
     sleep 0.2
 done
 grep -q 'No projects yet.' <<< "$page" || { cat serve.log; fail 'the page does not load'; }
-curl -fs http://127.0.0.1:47899/app.css | grep -q '{' || fail 'the styles do not load'
-curl -fs -o /dev/null http://127.0.0.2:47899/ && fail 'other addresses can open the pages'
+curl -fs http://127.0.0.1:47800/app.css | grep -q '{' || fail 'the styles do not load'
+curl -fs -o /dev/null http://127.0.0.2:47800/ && fail 'other addresses can open the pages'
 [ -f "$HOME/.local/share/ticket-runner/ticket-runner.sqlite" ] || fail 'the data is not in the home folder'
-[ "$(cat /proc/[0-9]*/cmdline 2> /dev/null | tr '\0' ' ' | grep -o 'bin/console work' | wc -l)" = 1 ] || fail 'the runner does not run'
+runs_once() { [ "$(cat /proc/[0-9]*/cmdline 2> /dev/null | tr '\0' ' ' | grep -o 'bin/console work' | wc -l)" = 1 ]; }
+runs_once || fail 'the runner does not run'
+
+# It notes the processes it started.
+# shellcheck disable=SC2046
+kill -KILL $(grep -oE '"[0-9]+":' "$HOME/.local/share/ticket-runner/serve.lock" | tr -d '":')
+sleep 12
+curl -fs -o /dev/null http://127.0.0.1:47800/ || fail 'the web server is not started again'
+runs_once || fail 'the runner is not started again'
+
+[[ $(ticket-runner) == *'already running at http://127.0.0.1:47800' ]] || fail 'a second copy does not say where the first one is'
 
 kill -INT $server
 wait $server || fail 'it does not stop cleanly'

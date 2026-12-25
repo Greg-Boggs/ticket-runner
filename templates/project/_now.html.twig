@@ -35,7 +35,7 @@
     {% if queue.isRunning and not bar.isGoing %}
         <p class="notice">Pausing. The current step is finished first, and nothing starts after it.</p>
     {% elseif bar.isGoing and not queue.isAlive %}
-        <p class="notice">Nothing is happening, because the runner is not on. Start it with <code>php bin/console serve</code>.</p>
+        <p class="notice">Nothing is happening, because the runner is not on. Start it with <code>{{ start_command() }}</code>.</p>
     {% endif %}
     {% if not bar.isGoing and state.problems %}
         <div class="notice">
