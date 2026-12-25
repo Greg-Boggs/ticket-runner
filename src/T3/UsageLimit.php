@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\T3;
 
+use App\LocalTimeZone;
+
 /**
  * Recognises a usage limit from the text of a failed run, which is all that the t3 command passes on.
  */
@@ -29,7 +31,7 @@ final readonly class UsageLimit
         if (1 !== preg_match(self::RESET, $message, $match)) {
             return new self(null);
         }
-        $here = $failedAt->setTimezone($local ?? self::local());
+        $here = $failedAt->setTimezone($local ?? LocalTimeZone::get());
         $date = '' === $match[1] ? $here->format('Y-m-d') : \sprintf('%s %s %s', $match[2], $match[1], $match[3]);
         $resetsAt = date_create_immutable($date.' '.$match[4], $here->getTimezone());
         if (false === $resetsAt) {
@@ -41,21 +43,5 @@ final readonly class UsageLimit
         }
 
         return new self($resetsAt);
-    }
-
-    /**
-     * PHP uses UTC unless it is configured, so ask the system.
-     */
-    private static function local(): \DateTimeZone
-    {
-        $link = @readlink('/etc/localtime');
-        $file = @file_get_contents('/etc/timezone');
-        foreach ([getenv('TZ'), false === $link ? false : preg_replace('#^.*/zoneinfo/#', '', $link), $file] as $name) {
-            if (false !== $name && null !== $name && \in_array(trim($name, ": \n"), \DateTimeZone::listIdentifiers(\DateTimeZone::ALL_WITH_BC), true)) {
-                return new \DateTimeZone(trim($name, ": \n"));
-            }
-        }
-
-        return new \DateTimeZone(date_default_timezone_get());
     }
 }

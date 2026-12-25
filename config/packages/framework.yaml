@@ -7,8 +7,15 @@ framework:
     session:
         isolate_attributes: true
 
+    # Other names for this computer are refused, so a web page elsewhere cannot reach the app through your browser.
+    trusted_hosts: ['^127\.0\.0\.1$', '^localhost$']
+
     #esi: true
     #fragments: true
+
+when@dev:
+    framework:
+        trusted_hosts: ['^127\.0\.0\.1$', '^localhost$', '\.ddev\.site$']
 
 when@test:
     framework:
