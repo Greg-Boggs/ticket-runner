@@ -8,8 +8,6 @@ use App\GitHub\GitHub;
 use App\GitHub\Issue;
 use App\GitHub\PullRequest;
 use App\Storage\FindingStore;
-use App\Storage\JobStore;
-use App\T3\OutcomeKind;
 use App\Ticket\TicketEvent;
 
 /**
@@ -42,7 +40,6 @@ final readonly class ReviewStep
         private GitHub $gitHub,
         private PullRequests $pullRequests,
         private AgentWork $agents,
-        private JobStore $jobs,
         private FindingStore $findings,
     ) {
     }
@@ -54,62 +51,28 @@ final readonly class ReviewStep
             return new Happening(TicketEvent::PrMissing, 'The PR is no longer open.');
         }
 
-        $findings = $this->earlier($ticket);
-        if (null === $findings) {
+        $work = $this->agents->resume($ticket, AgentStep::Review, self::RESULT);
+        if (null === $work) {
             if ($pr->commit !== $ticket->testedCommit) {
                 return new Happening(TicketEvent::HeadMoved, 'Something was pushed after the tests passed.');
             }
-            // A review that was cut short keeps its number, so T3 will not start it twice.
-            $attempt = 1 + \count(array_filter($this->reviews($ticket), static fn (array $job): bool => null !== $job['ended_at']));
-            $outcome = $this->agents->start(
-                $ticket,
-                AgentStep::Review,
-                $attempt,
-                self::prompt($ticket, $pr, $this->gitHub->issue($ticket->repository, $ticket->number)),
-                self::RESULT,
-                $pr->commit,
-                $ticket->reviewBranch($attempt),
-            );
-            $problem = AgentWork::problem($outcome);
-            if (null !== $problem) {
-                return $problem;
-            }
-            $findings = self::read($outcome->result);
-            if (null === $findings) {
-                return new Happening(TicketEvent::AgentFailed, 'The reviewer did not return a list of findings. '.$outcome->message);
-            }
+            $work = $this->agents->start($ticket, AgentStep::Review, $pr->commit, self::prompt($ticket, $pr, $this->gitHub->issue($ticket->repository, $ticket->number)), self::RESULT);
+        }
+        $problem = AgentWork::problem($work->outcome);
+        if (null !== $problem) {
+            return $problem;
+        }
+        $findings = self::read($work->outcome->result);
+        if (null === $findings) {
+            return new Happening(TicketEvent::AgentFailed, 'The reviewer did not return a list of findings. '.$work->outcome->message);
         }
 
         $this->findings->save($ticket->id, $findings);
-        $this->gitHub->postReview($ticket->repository, $pr->number, $ticket->testedCommit ?? $pr->commit, 'review of #'.$ticket->number, self::write($findings));
+        $this->gitHub->postReview($ticket->repository, $pr->number, $work->commit, 'review of #'.$ticket->number, self::write($findings));
 
         return [] === $findings
             ? new Happening(TicketEvent::ReviewFoundNothing)
             : new Happening(TicketEvent::ReviewFoundProblems, \sprintf('%d findings', \count($findings)));
-    }
-
-    /**
-     * The result of a review that finished just before the app stopped. There is only ever one review of a PR.
-     *
-     * @return list<Finding>|null
-     */
-    private function earlier(Ticket $ticket): ?array
-    {
-        foreach ($this->reviews($ticket) as $job) {
-            if (OutcomeKind::Completed->value === $job['outcome']) {
-                return self::read((array) json_decode((string) $job['result'], true));
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * @return list<array<string, scalar|null>>
-     */
-    private function reviews(Ticket $ticket): array
-    {
-        return array_values(array_filter($this->jobs->forTicket($ticket->id), static fn (array $job): bool => AgentStep::Review->value === $job['step']));
     }
 
     /**

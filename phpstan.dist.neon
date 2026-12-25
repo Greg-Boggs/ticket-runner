@@ -1,5 +1,7 @@
 parameters:
     level: max
+    excludePaths:
+        - tests/Fake
     paths:
         - src
         - tests

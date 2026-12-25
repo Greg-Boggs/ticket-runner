@@ -51,14 +51,16 @@ final readonly class FixReviewStep
         $findings = $this->findings->forTicket($ticket->id);
         $unanswered = array_filter($findings, static fn (Finding $finding): bool => null === $finding->fixed);
         if ([] !== $unanswered) {
-            $outcome = $this->agents->carryOn($ticket, AgentStep::FixReview, 1, $pr->commit, self::prompt($pr->number, $findings), self::RESULT);
+            $work = $this->agents->resume($ticket, AgentStep::FixReview, self::RESULT)
+                ?? $this->agents->carryOn($ticket, AgentStep::FixReview, $pr->commit, self::prompt($pr->number, $findings), self::RESULT);
+            $outcome = $work->outcome;
             $problem = AgentWork::problem($outcome);
             if (null !== $problem) {
                 return $problem;
             }
             $findings = self::answer($findings, $outcome->result);
             $claimed = array_filter($findings, static fn (Finding $finding): bool => true === $finding->fixed);
-            if ([] !== $claimed && !$this->pullRequests->hasMovedFrom($ticket, $pr->commit)) {
+            if ([] !== $claimed && !$this->pullRequests->hasMovedFrom($ticket, $work->commit)) {
                 return new Happening(TicketEvent::AgentFailed, 'The agent says it fixed the review, but it pushed nothing.');
             }
             $this->findings->save($ticket->id, $findings);

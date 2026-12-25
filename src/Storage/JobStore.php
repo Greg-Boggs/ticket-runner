@@ -15,7 +15,7 @@ final readonly class JobStore
     {
     }
 
-    public function start(int $ticketId, string $step, int $attempt, string $prompt, string $agent, string $model, ?string $effort): int
+    public function start(int $ticketId, string $step, int $attempt, string $prompt, string $agent, string $model, ?string $effort, ?string $commit = null, ?string $thread = null, ?int $runs = null): int
     {
         return $this->database->insert('job', [
             'ticket_id' => $ticketId,
@@ -25,6 +25,10 @@ final readonly class JobStore
             'agent' => $agent,
             'model' => $model,
             'effort' => $effort,
+            'thread' => $thread,
+            'visit' => $this->visit($ticketId),
+            'commit_before' => $commit,
+            'runs_before' => $runs,
             'started_at' => $this->now(),
         ]);
     }
@@ -48,6 +52,19 @@ final readonly class JobStore
     }
 
     /**
+     * The step's last job, if the ticket has not moved on since it started.
+     *
+     * @return array<string, scalar|null>|null
+     */
+    public function current(int $ticketId, string $step): ?array
+    {
+        return $this->database->select(
+            'SELECT * FROM job WHERE ticket_id = :ticket AND step = :step AND visit = :visit ORDER BY id DESC LIMIT 1',
+            ['ticket' => $ticketId, 'step' => $step, 'visit' => $this->visit($ticketId)],
+        )[0] ?? null;
+    }
+
+    /**
      * @return list<array<string, scalar|null>> oldest first
      */
     public function forTicket(int $ticketId): array
@@ -63,6 +80,14 @@ final readonly class JobStore
         if (1 !== $this->database->run($sql, $values)) {
             throw new \LogicException(\sprintf('Job %s does not exist or has already finished.', $values['id'] ?? '?'));
         }
+    }
+
+    /**
+     * Every change to a ticket adds a history row, so the last one stands for where the ticket is now.
+     */
+    private function visit(int $ticketId): int
+    {
+        return (int) ($this->database->select('SELECT MAX(id) AS id FROM history WHERE ticket_id = :ticket', ['ticket' => $ticketId])[0]['id'] ?? 0);
     }
 
     private function now(): string

@@ -40,13 +40,16 @@ final readonly class FixTestsStep
         if (null === $pr) {
             return new Happening(TicketEvent::PrMissing, 'The PR is no longer open.');
         }
-        $checks = $this->gitHub->checks($ticket->repository, $pr->commit);
-        if (CheckState::Failed !== $checks->state) {
-            // Something was pushed since the failure, so there is a new result to wait for.
-            return new Happening(TicketEvent::FixPushed, $pr->commit);
+        $work = $this->agents->resume($ticket, AgentStep::FixTests, self::RESULT);
+        if (null === $work) {
+            $checks = $this->gitHub->checks($ticket->repository, $pr->commit);
+            if (CheckState::Failed !== $checks->state) {
+                // Something was pushed since the failure, so there is a new result to wait for.
+                return new Happening(TicketEvent::FixPushed, $pr->commit);
+            }
+            $work = $this->agents->carryOn($ticket, AgentStep::FixTests, $pr->commit, $this->prompt($ticket, $checks, $pr->number), self::RESULT);
         }
-
-        $outcome = $this->agents->carryOn($ticket, AgentStep::FixTests, $ticket->progress->testFixes, $pr->commit, $this->prompt($ticket, $checks, $pr->number), self::RESULT);
+        $outcome = $work->outcome;
         $problem = AgentWork::problem($outcome);
         if (null !== $problem) {
             return $problem;
@@ -55,7 +58,7 @@ final readonly class FixTestsStep
 
         // A new commit settles it, whatever the agent says. The tests decide whether it helped.
         return match (true) {
-            $this->pullRequests->hasMovedFrom($ticket, $pr->commit) => new Happening(TicketEvent::FixPushed, $reason),
+            $this->pullRequests->hasMovedFrom($ticket, $work->commit) => new Happening(TicketEvent::FixPushed, $reason),
             'not_caused_by_this_pr' === ($outcome->result['outcome'] ?? null) => new Happening(TicketEvent::FailureNotOurs, $reason),
             default => new Happening(TicketEvent::FixHadNoCommit, 'The agent finished without pushing a commit. '.$reason),
         };
