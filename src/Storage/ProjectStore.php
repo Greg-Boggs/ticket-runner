@@ -134,6 +134,21 @@ final readonly class ProjectStore
         });
     }
 
+    /**
+     * What T3 offered for this project when the app last asked, as JSON.
+     */
+    public function agents(int $projectId): ?string
+    {
+        $agents = $this->database->select('SELECT agents FROM project WHERE id = :id', ['id' => $projectId])[0]['agents'] ?? null;
+
+        return null === $agents ? null : (string) $agents;
+    }
+
+    public function saveAgents(int $projectId, string $agents): void
+    {
+        $this->database->run('UPDATE project SET agents = :agents WHERE id = :id', ['id' => $projectId, 'agents' => $agents]);
+    }
+
     public function findTicket(int $projectId, int $number): ?int
     {
         $row = $this->database->select('SELECT id FROM ticket WHERE project_id = :project AND number = :number', ['project' => $projectId, 'number' => $number])[0] ?? null;

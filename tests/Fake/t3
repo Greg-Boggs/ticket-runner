@@ -6,6 +6,21 @@
 
 declare(strict_types=1);
 
+// Questions about models come many at a time, so their answers are not in the list. FAKE_T3_MODELS has
+// the efforts by agent and model. An agent that is not in there is one that T3 does not know.
+if (in_array('effort=?', $argv, true) && false !== $models = getenv('FAKE_T3_MODELS')) {
+    [$agent, $model] = [$argv[array_search('--provider', $argv, true) + 1], $argv[array_search('--model', $argv, true) + 1]];
+    $efforts = json_decode($models, true, flags: \JSON_THROW_ON_ERROR)[$agent] ?? null;
+    [$option, $other] = 'codex' === $agent ? ['reasoningEffort', 'effort'] : ['effort', 'reasoningEffort'];
+    fwrite(\STDERR, match (true) {
+        null === $efforts => 'Base ref "ticket-runner/no-such-branch" does not resolve to a commit in project "shop" (/shop). No thread was created.',
+        !isset($efforts[$model]) => "Model $model is not advertised by provider $agent. Advertised models: ".implode(', ', array_keys($efforts)).'.',
+        [] === $efforts[$model] => "Model $model on provider $agent rejected options: Unknown option effort; supported options: thinking.",
+        default => "Model $model on provider $agent rejected options: Unknown option $other; supported options: $option. Option $option must be one of: ".implode(', ', $efforts[$model]).'.',
+    });
+    exit(1);
+}
+
 $script = (string) getenv('FAKE_T3');
 $replies = json_decode((string) file_get_contents($script), true, flags: \JSON_THROW_ON_ERROR);
 $reply = array_shift($replies) ?? throw new LogicException('The test did not expect another call to t3.');

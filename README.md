@@ -25,17 +25,17 @@ ddev composer check   # coding standards, static analysis and tests, the same as
 This runs outside DDEV, because it needs your own `t3` and `gh` sign-ins. You need PHP 8.5 with the `pcntl` extension, which PHP on Linux and macOS usually has, T3 Code running, and the repository added to it as a project. The agent works with the permissions T3 gives it, so use a repository made for testing.
 
 ```sh
-php bin/console project:add "My test" owner/name /path/to/folder your-github-account
-php bin/console step:agent 1 build <agent> <model> --option effort=low
-php bin/console step:agent 1 review <agent> <model>
 php bin/console serve
 ```
 
-`serve` prints an address that only your own computer can open. There you can add a project, choose its tickets, press Go, watch the queue and decide on stuck tickets. Tickets are only worked on while `serve` is running. If you stop it in the middle of one, it carries on from there the next time.
+`serve` prints an address that only your own computer can open. There you can add a project, choose its tickets, choose an agent for each step, press Go, watch the queue and decide on stuck tickets. Tickets are only worked on while `serve` is running. If you stop it in the middle of one, it carries on from there the next time.
 
 The same work can be started without the browser, while `serve` is not running:
 
 ```sh
+php bin/console project:add "My test" owner/name /path/to/folder your-github-account
+php bin/console step:agent 1 build <agent> <model> --option effort=low
+php bin/console step:agent 1 review <agent> <model>
 php bin/console ticket:run 1 <issue number>
 php bin/console ticket:run 1 <issue number> --merge   # once you have looked at the PR
 php bin/console queue:run 1                          # all the tickets you chose, stopping at each PR

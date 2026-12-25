@@ -7,11 +7,15 @@ namespace App\Tests\Go;
 use App\Go\GoAction;
 use App\Go\GoButton;
 use App\Go\StopAt;
+use App\Runner\AgentStep;
+use App\Runner\StepSetting;
 use App\Storage\Database;
 use App\Storage\DataFolder;
 use App\Storage\GoStore;
 use App\Storage\ProjectStore;
+use App\Storage\StepSettingStore;
 use App\Storage\TicketStore;
+use App\T3\AgentChoice;
 use App\Ticket\TicketMachine;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -25,6 +29,7 @@ final class GoButtonTest extends TestCase
     private GoStore $store;
     private GoButton $button;
     private ProjectStore $projects;
+    private StepSettingStore $settings;
 
     protected function setUp(): void
     {
@@ -32,8 +37,10 @@ final class GoButtonTest extends TestCase
         $this->database = new Database(new DataFolder($this->folder), __DIR__.'/../../migrations');
         $this->projects = new ProjectStore($this->database, new MockClock());
         $this->store = new GoStore($this->database);
-        $this->button = new GoButton($this->database, $this->store, $this->projects, new TicketStore($this->database, new MockClock()), new TicketMachine());
+        $this->button = new GoButton($this->database, $this->store, $this->projects, new TicketStore($this->database, new MockClock()), new TicketMachine(), $this->settings = new StepSettingStore($this->database));
         $this->projects->add('Shop', 'example/shop', '/shop', 'someone');
+        $this->settings->save(1, AgentStep::Build, new StepSetting(new AgentChoice('codex', 'builder')));
+        $this->settings->save(1, AgentStep::Review, new StepSetting(new AgentChoice('claudeAgent', 'reviewer')));
     }
 
     protected function tearDown(): void
@@ -79,6 +86,20 @@ final class GoButtonTest extends TestCase
         self::assertFalse($this->button->bar(1)->isOn);
         self::assertSame('All done', $this->button->bar(1)->choice(StopAt::Pr)->button);
         self::assertFalse($this->button->press(1, $this->button->bar(1)->token, StopAt::Pr, GoAction::Go));
+    }
+
+    public function testTheButtonIsOffWithoutAgentsThatWork(): void
+    {
+        $this->tickets('10/1/waiting');
+        $this->settings->noteProblem(1, AgentStep::Review, 'It is gone.');
+        self::assertFalse($this->button->bar(1)->isOn);
+        self::assertStringContainsString('The choice for "Review the PR" does not work any more. It is gone.', $this->button->bar(1)->choice(StopAt::Pr)->sentence);
+        $this->settings->save(1, AgentStep::Review, new StepSetting(new AgentChoice('claudeAgent', 'other')));
+        self::assertTrue($this->button->bar(1)->isOn);
+
+        $this->settings->remove(1, AgentStep::Build);
+        self::assertFalse($this->button->bar(1)->isOn);
+        self::assertSame('Choose agents first', $this->button->bar(1)->choice(StopAt::Pr)->button);
     }
 
     public function testGoMergesOnlyThePullRequestThatThePageShowed(): void

@@ -7,6 +7,7 @@ namespace App\Runner;
 use App\Git\GitException;
 use App\GitHub\GitHubException;
 use App\Go\SavedOrders;
+use App\Setup\Setup;
 use App\Storage\GoStore;
 use App\T3\T3Exception;
 use Symfony\Component\Clock\ClockInterface;
@@ -20,7 +21,7 @@ final readonly class Worker
     private const int MAX_ERRORS = 10;
     private const int WAIT = 30;
 
-    public function __construct(private QueueRunner $queue, private GoStore $store, private ClockInterface $clock)
+    public function __construct(private QueueRunner $queue, private GoStore $store, private Setup $setup, private ClockInterface $clock)
     {
     }
 
@@ -44,7 +45,8 @@ final readonly class Worker
         while (true) {
             $seen = $this->store->get($project)->change;
             try {
-                $problems = $this->queue->run($project, $changed, new SavedOrders($this->store, $project))->problems;
+                // Better to hear about a missing model now than in the middle of a ticket.
+                $problems = $this->setup->check($project) ?: $this->queue->run($project, $changed, new SavedOrders($this->store, $project))->problems;
                 break;
             } catch (LostContact|GitHubException|GitException|T3Exception $e) {
                 $problems = [$e->getMessage()];

@@ -56,6 +56,7 @@ The label changes with the project:
 | Docs PR is ready for review | Merge docs, create tickets |
 | Building | Pause. You can also change the stopping point while it runs |
 | Paused | Carry on with #289 |
+| No agent chosen, or a chosen model is gone | Choose agents first, or Choose another agent first (off) |
 | 3 tickets stuck in a row | Decide on 3 tickets first (off until you have) |
 | PR is ready for review | Merge PR #351, start #290 |
 | Epic is complete | Start epic 4 |
@@ -83,7 +84,7 @@ The wireframe shows all three. The line at the top lets you jump to any point in
 
 You choose the repository, then paste a plan or pick a file. Below that is the list of steps. Click a step to edit its prompt in a text box and set its time limit.
 
-**You choose the agent for each step, on this screen.** Each step has three menus: agent, model and effort. The list of steps shows every choice at a glance, and one button copies a choice to every step. The menus offer what your T3 has available, so nothing is hard-coded to Claude or Codex. Model names come from a file T3 keeps, and T3 itself checks each choice before it is saved. You can change a choice while the queue runs, and it applies from the next job. The steps that fix tests and fix the review carry on in the chat that built the ticket, so they start as "same as Do the ticket".
+**You choose the agent for each step, on this screen.** Each step has three menus: agent, model and effort. The list of steps shows every choice at a glance, and one button copies a choice to every step. The menus offer what your T3 has available, so nothing is hard-coded to Claude or Codex. Model names come from a file T3 keeps. The app asks T3 about each one, shows only those that you have, and asks again once a day or when you say so. T3 itself checks each choice before it is saved. If T3 stops offering a model that you chose, Setup says so and Go stays off until you pick another. You can change a choice while the queue runs, and it applies from the next job. The steps that fix tests, the review or a merge conflict carry on in the chat that built the ticket, so they start as "same as Do the ticket". They can also use another agent, which then reads the same chat.
 
 Every step starts with a working prompt. Buttons above the text box insert the ticket, PR, test log or review findings, so you never have to remember placeholder names. A preview shows the exact text the agent will get, filled in with a real ticket.
 

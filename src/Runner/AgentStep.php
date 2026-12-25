@@ -15,6 +15,17 @@ enum AgentStep: string
     case FixReview = 'fix_review';
     case FixConflict = 'fix_conflict';
 
+    public function label(): string
+    {
+        return match ($this) {
+            self::Build => 'Do the ticket',
+            self::FixTests => 'Fix the tests',
+            self::Review => 'Review the PR',
+            self::FixReview => 'Fix the review',
+            self::FixConflict => 'Fix a merge conflict',
+        };
+    }
+
     /**
      * Whether the step continues in the thread that built the ticket.
      */

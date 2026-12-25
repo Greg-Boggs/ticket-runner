@@ -47,6 +47,7 @@ final class QueueRunCommandTest extends KernelTestCase
         $_ENV['FAKE_T3'] = $this->folder.'/t3';
         $_ENV['FAKE_GH'] = $this->folder.'/gh';
         $_ENV['FAKE_GH_ACCOUNTS'] = '{"someone":"token"}';
+        $_ENV['FAKE_T3_MODELS'] = '{"codex":{"some-model":["low"]}}';
         $this->fake('t3');
         $this->fake('gh');
         $this->shell('git init -q -b main server && cd server && git config user.email a@example.com && git config user.name A && git commit -q --allow-empty -m one && cd .. && git clone -q server shop');
@@ -61,7 +62,7 @@ final class QueueRunCommandTest extends KernelTestCase
     protected function tearDown(): void
     {
         parent::tearDown();
-        foreach (['TICKET_RUNNER_DATA', 'T3_COMMAND', 'GH_COMMAND', 'FAKE_T3', 'FAKE_GH', 'FAKE_GH_ACCOUNTS'] as $name) {
+        foreach (['TICKET_RUNNER_DATA', 'T3_COMMAND', 'GH_COMMAND', 'FAKE_T3', 'FAKE_GH', 'FAKE_GH_ACCOUNTS', 'FAKE_T3_MODELS'] as $name) {
             unset($_ENV[$name], $_SERVER[$name]);
         }
         (new Filesystem())->remove($this->folder);
@@ -263,6 +264,20 @@ final class QueueRunCommandTest extends KernelTestCase
         $this->work();
         self::assertSame(['HTTP 502'], $go->get($this->project)->problems);
         self::assertFalse($go->get($this->project)->going);
+    }
+
+    public function testTheRunnerDoesNotStartWithAModelThatIsGone(): void
+    {
+        $this->ticket(5);
+        $settings = new StepSettingStore($this->database);
+        $settings->save($this->project, AgentStep::Review, new StepSetting(new AgentChoice('codex', 'old-model')));
+        $go = new GoStore($this->database);
+        $go->go($this->project, StopAt::Pr, 0);
+        $this->work();
+        self::assertSame(['Review the PR: T3 Code does not offer the model "old-model" for Codex. Choose again on the Setup page.'], $go->get($this->project)->problems);
+        self::assertFalse($go->get($this->project)->going);
+        self::assertSame(['review'], array_keys($settings->problems($this->project)));
+        self::assertSame([['state' => 'waiting']], $this->database->select('SELECT state FROM ticket'));
     }
 
     private function work(): void

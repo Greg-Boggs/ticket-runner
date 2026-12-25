@@ -84,5 +84,8 @@ progress { width: 100%; accent-color: var(--go); }
 .go .choices { align-items: center; }
 .until { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .until select { min-height: 3rem; padding: .5rem .75rem; border: 1px solid var(--edge); border-radius: 4px; background: var(--bg); color: inherit; }
+.good { border-color: var(--go); }
+.menus { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: 0 1rem; }
+.menus .field { margin: .5rem 0; }
 .notice ul { margin: .25rem 0; padding-left: 1.25rem; }
 [hidden] { display: none; }

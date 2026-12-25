@@ -1,0 +1,81 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ problems ? 'Problem: ' }}Setup of {{ project.name }}{% endblock %}
+
+{% block scripts %}<script src="/forms.js" type="module"></script><script src="/setup.js" type="module"></script>{% endblock %}
+
+{% block body %}
+    <h1>Setup of {{ project.name }}</h1>
+    <p><a href="{{ path('project', {project: project.id}) }}">All tickets</a></p>
+    {% if down %}<p class="notice text" role="alert">T3 Code could not be asked, so nothing can be changed now. {{ down }}</p>{% endif %}
+    {% if saved %}<p class="notice good" role="status">Saved. It applies from the next job. An agent that is at work now is not affected.</p>{% endif %}
+    <h2>Who does each step</h2>
+    <p>The menus show what your T3 Code offers. You can change this at any time.</p>
+    {% if not agents and not down %}<p class="notice">The list of models could not be read from T3 Code. Write the names as T3 Code uses them. They are checked when you save.</p>{% endif %}
+    <form id="setup" action="{{ path('setup_save', {project: project.id}) }}" method="post" data-agents="{{ agents|json_encode }}">
+        {% for step in steps %}
+            {% set choice = choices[step.value] %}
+            {% set problem = problems[step.value] ?? null %}
+            {% set agent = agents[choice.agent] ?? null %}
+            {% set model = agent.models[choice.model] ?? null %}
+            {% set about = (problem ? step.value ~ '-problem ') ~ (step.carriesOn ? step.value ~ '-help') %}
+            {% set state %}{% if problem %} aria-invalid="true"{% endif %}{% if about %} aria-describedby="{{ about|trim }}"{% endif %}{% endset %}
+            <fieldset class="step" data-carries-on="{{ step.carriesOn ? 'yes' : 'no' }}">
+                <legend>{{ step.label }}</legend>
+                {% if problem %}<p class="problem" id="{{ step.value }}-problem">{{ problem }}</p>{% endif %}
+                {% if step.carriesOn %}<p class="dim" id="{{ step.value }}-help">This step carries on in the chat that built the ticket.</p>{% endif %}
+                <div class="menus">
+                    <div class="field">
+                        <label for="{{ step.value }}-agent">Agent</label>
+                        {% if agents %}
+                            <select id="{{ step.value }}-agent" name="{{ step.value }}[agent]"{{ step.carriesOn ? '' : ' required' }}{{ state }}{{ problem and problems|keys|first == step.value ? ' autofocus' }}>
+                                <option value="">{{ step.carriesOn ? 'Same as “Do the ticket”' : 'Choose an agent' }}</option>
+                                {% for id, offer in agents %}<option value="{{ id }}"{{ id == choice.agent ? ' selected' }}>{{ offer.name }}</option>{% endfor %}
+                                {% if choice.agent and not agent %}<option value="{{ choice.agent }}" selected>{{ choice.agent }} (not available)</option>{% endif %}
+                            </select>
+                        {% else %}
+                            <input type="text" id="{{ step.value }}-agent" name="{{ step.value }}[agent]" value="{{ choice.agent }}"{{ step.carriesOn ? '' : ' required' }} autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"{{ state }}>
+                        {% endif %}
+                    </div>
+                    <div class="field"{{ agents and not choice.agent ? ' hidden' }}>
+                        <label for="{{ step.value }}-model">Model</label>
+                        {% if agents %}
+                            <select id="{{ step.value }}-model" name="{{ step.value }}[model]"{{ state }}>
+                                {% if choice.model and not model %}<option value="{{ choice.model }}" selected>{{ choice.model }} (not available)</option>{% endif %}
+                                {% for isOlder in [false, true] %}
+                                    {% set group = (agent.models ?? {})|filter(m => m.isOlder == isOlder) %}
+                                    {% if group %}
+                                        <optgroup label="{{ isOlder ? 'Older models' : 'Current models' }}">
+                                            {% for id, offer in group %}<option value="{{ id }}"{{ id == choice.model ? ' selected' }}>{{ offer.name }}</option>{% endfor %}
+                                        </optgroup>
+                                    {% endif %}
+                                {% endfor %}
+                            </select>
+                        {% else %}
+                            <input type="text" id="{{ step.value }}-model" name="{{ step.value }}[model]" value="{{ choice.model }}" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"{{ state }}>
+                        {% endif %}
+                    </div>
+                    <div class="field"{{ agents and (not choice.agent or (not choice.effort and model and not model.efforts)) ? ' hidden' }}>
+                        <label for="{{ step.value }}-effort">Effort{{ agents ? '' : ' (optional)' }}</label>
+                        {% if agents %}
+                            <select id="{{ step.value }}-effort" name="{{ step.value }}[effort]"{{ state }}>
+                                <option value="">The model’s default</option>
+                                {% for effort in model.efforts ?? [] %}<option value="{{ effort }}"{{ effort == choice.effort ? ' selected' }}>{{ effort|capitalize }}</option>{% endfor %}
+                                {% if choice.effort and choice.effort not in (model.efforts ?? []) %}<option value="{{ choice.effort }}" selected>{{ choice.effort|capitalize }}{{ model ? ' (not available)' }}</option>{% endif %}
+                            </select>
+                        {% else %}
+                            <input type="text" id="{{ step.value }}-effort" name="{{ step.value }}[effort]" value="{{ choice.effort }}" autocomplete="off" autocapitalize="none" spellcheck="false"{{ state }}>
+                        {% endif %}
+                    </div>
+                </div>
+                <button type="button" class="quiet" data-copy hidden>Use for every step<span class="unseen">: what is chosen for “{{ step.label }}”</span></button>
+            </fieldset>
+        {% endfor %}
+        <p id="said" role="status"></p>
+        <button type="submit" data-busy="Checking…">Save</button>
+    </form>
+    <form action="{{ path('setup_again', {project: project.id}) }}" method="post">
+        <p>Is an agent or a model missing? Turn it on and sign in to it in T3 Code, then look again. This can take 10 seconds.</p>
+        <button type="submit" class="quiet" data-busy="Looking…">Look again</button>
+    </form>
+{% endblock %}

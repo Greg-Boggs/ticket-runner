@@ -17,8 +17,8 @@ final readonly class StepSettingStore
     public function save(int $projectId, AgentStep $step, StepSetting $setting): void
     {
         $this->database->run(
-            'INSERT INTO step_setting (project_id, step, agent, model, options, time_limit) VALUES (:project, :step, :agent, :model, :options, :time_limit)
-             ON CONFLICT (project_id, step) DO UPDATE SET agent = excluded.agent, model = excluded.model, options = excluded.options, time_limit = excluded.time_limit',
+            'INSERT INTO step_setting (project_id, step, agent, model, options, time_limit, problem) VALUES (:project, :step, :agent, :model, :options, :time_limit, NULL)
+             ON CONFLICT (project_id, step) DO UPDATE SET agent = excluded.agent, model = excluded.model, options = excluded.options, time_limit = excluded.time_limit, problem = NULL',
             [
                 'project' => $projectId,
                 'step' => $step->value,
@@ -28,6 +28,34 @@ final readonly class StepSettingStore
                 'time_limit' => $setting->timeLimit,
             ],
         );
+    }
+
+    /**
+     * The step then uses what the build step uses.
+     */
+    public function remove(int $projectId, AgentStep $step): void
+    {
+        $this->database->run('DELETE FROM step_setting WHERE project_id = :project AND step = :step', ['project' => $projectId, 'step' => $step->value]);
+    }
+
+    public function noteProblem(int $projectId, AgentStep $step, ?string $problem): void
+    {
+        $this->database->run('UPDATE step_setting SET problem = :problem WHERE project_id = :project AND step = :step', ['project' => $projectId, 'step' => $step->value, 'problem' => $problem]);
+    }
+
+    /**
+     * What T3 last said against a choice, by step.
+     *
+     * @return array<string, string>
+     */
+    public function problems(int $projectId): array
+    {
+        $problems = [];
+        foreach ($this->database->select('SELECT step, problem FROM step_setting WHERE project_id = :project AND problem IS NOT NULL', ['project' => $projectId]) as $row) {
+            $problems[(string) $row['step']] = (string) $row['problem'];
+        }
+
+        return $problems;
     }
 
     public function find(int $projectId, AgentStep $step): ?StepSetting

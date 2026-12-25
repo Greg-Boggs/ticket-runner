@@ -92,6 +92,14 @@ t3 thread start --provider codex --model gpt-6-luna --option reasoningEffort=? \
 | Unknown effort | `Option reasoningEffort must be one of: low, medium, high, xhigh, max.` |
 | Nothing | `Base ref "no-such-branch" does not resolve to a commit` |
 
+**An agent that T3 does not know, or that is not ready, is not refused.** T3 skips the checks and only complains about the branch, so a wrong agent looks like a right one. Ask for a model that cannot exist: an agent that works answers that it does not offer it.
+
+**One call answers everything about a model.** Pass both `--option effort=?` and `--option reasoningEffort=?`. T3 says whether it offers the model, which of the two options the model has, and its values. A call takes about half a second, and 30 at the same time took 7 seconds.
+
+The model file also lists models that your account does not have, so ask about each one.
+
+A thread can change to another provider with `t3 thread configure`. A chat that Claude built and Codex carried on with still knew what had happened before.
+
 The effort option is called `effort` for Claude and `reasoningEffort` for Codex, and the levels differ by model.
 
 **Fallback:** if the file is missing or has changed, let the user type a model name and check it with the same dry run. The file is internal to T3, so it could change without notice.

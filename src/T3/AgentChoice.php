@@ -25,6 +25,14 @@ final readonly class AgentChoice
     }
 
     /**
+     * T3 only has a technical name for an agent, such as claudeAgent.
+     */
+    public static function name(string $agent): string
+    {
+        return ucfirst(preg_replace('/(?<=.)Agent$/', '', $agent) ?? $agent);
+    }
+
+    /**
      * @return list<string>
      */
     public function arguments(): array
