@@ -1,0 +1,26 @@
+#!/usr/bin/env php
+<?php
+
+// Stands in for the t3 command. The test writes what it should do to the file in FAKE_T3,
+// one entry for each call. Every call is recorded in the same file with ".calls" on the end.
+
+declare(strict_types=1);
+
+$script = (string) getenv('FAKE_T3');
+$replies = json_decode((string) file_get_contents($script), true, flags: \JSON_THROW_ON_ERROR);
+$reply = array_shift($replies) ?? throw new LogicException('The test did not expect another call to t3.');
+file_put_contents($script, json_encode($replies));
+
+$schemaAt = array_search('--output-schema', $argv, true);
+file_put_contents($script.'.calls', json_encode([
+    'arguments' => array_slice($argv, 1),
+    'input' => in_array('-', $argv, true) ? stream_get_contents(\STDIN) : null,
+    'schema' => false === $schemaAt ? null : json_decode((string) file_get_contents($argv[$schemaAt + 1]), true),
+])."\n", \FILE_APPEND);
+
+if (isset($reply['sleep'])) {
+    sleep($reply['sleep']);
+}
+fwrite(\STDOUT, is_string($reply['out'] ?? '') ? $reply['out'] ?? '' : json_encode($reply['out']));
+fwrite(\STDERR, $reply['err'] ?? '');
+exit($reply['exit'] ?? 0);
