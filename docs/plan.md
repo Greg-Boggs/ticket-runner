@@ -1,6 +1,6 @@
 # Ticket Runner plan
 
-Status: draft, 2026-12-24. No app code exists yet. "Ticket Runner" is a working name. The clickable wireframe is [wireframe.html](wireframe.html).
+Status: draft, 2026-12-24. No app code exists yet, but the risky parts have been [tested](stage-1-findings.md). "Ticket Runner" is a working name. The clickable wireframe is [wireframe.html](wireframe.html).
 
 ## What it is
 
@@ -78,7 +78,7 @@ The wireframe shows all three. The line at the top lets you jump to any point in
 
 You choose the repository, then paste a plan or pick a file. Below that is the list of steps. Click a step to edit its prompt in a text box and set its time limit.
 
-**You choose the agent for each step, on this screen.** Each step has three menus: agent, model and effort. The list of steps shows every choice at a glance, and one button copies a choice to every step. The menus offer what your T3 has available, so nothing is hard-coded to Claude or Codex. You can change a choice while the queue runs, and it applies from the next job. The steps that fix tests and fix the review carry on in the chat that built the ticket, so they start as "same as Do the ticket".
+**You choose the agent for each step, on this screen.** Each step has three menus: agent, model and effort. The list of steps shows every choice at a glance, and one button copies a choice to every step. The menus offer what your T3 has available, so nothing is hard-coded to Claude or Codex. Model names come from a file T3 keeps, and T3 itself checks each choice before it is saved. You can change a choice while the queue runs, and it applies from the next job. The steps that fix tests and fix the review carry on in the chat that built the ticket, so they start as "same as Do the ticket".
 
 Every step starts with a working prompt. Buttons above the text box insert the ticket, PR, test log or review findings, so you never have to remember placeholder names. A preview shows the exact text the agent will get, filled in with a real ticket.
 
@@ -173,9 +173,13 @@ The queue carries on with tickets that do not depend on the stuck one. **If 3 ti
 
 ## Problems the design has to handle
 
-**Restarts.** The app saves its state before and after every action. On startup it compares that with GitHub and T3 before doing anything. If a PR already exists for a ticket's branch, it uses that PR. If a merge already happened, it moves on. Each thread title includes the job number, so a thread that started just before a crash can be found again.
+**Restarts.** The app saves its state before and after every action. On startup it compares that with GitHub and T3 before doing anything. If a PR already exists for a ticket's branch, it uses that PR. If a merge already happened, it moves on.
 
-**Usage limits.** When you hit a limit, the job waits on the same thread. The app never starts a second agent while the first might still wake up. The bug report above says T3 resumes these threads by itself after the limit resets. We need to see that for ourselves, so it is one of the first tests.
+Each ticket has a fixed branch name, such as `ticket/289`. T3 refuses to start a thread on a branch that already exists, so a crash cannot start the same ticket twice. The thread title includes the job number, so a thread that started just before a crash can be found again.
+
+T3 resumes interrupted threads by itself. The app therefore watches a running thread after a restart and never sends it a second message. T3 has no command that returns a finished thread's structured result, so if the app missed it, it asks that thread to submit it again.
+
+**Usage limits.** When an agent hits a limit, its run ends as failed, and T3 starts it again on the same thread shortly after the limit resets. The app waits for that. It does not count as a failed attempt or as a stuck ticket, and the app never starts a second agent while the first might still wake up. This has been seen with Codex, but not yet with Claude.
 
 **Merge safety.** GitHub does not offer branch protection for private repositories on its free plan, so it may not block a bad merge. The app has to. It tells GitHub the exact commit it expects, and GitHub refuses if anything has been pushed since.
 
@@ -207,7 +211,7 @@ Out:
 
 Each stage is a candidate epic, and each one leaves you with something you can use.
 
-1. **Prove the risky parts.** Run one real ticket through T3 and `gh` with throwaway PHP scripts. Answer the questions in the next section.
+1. **Prove the risky parts.** Run one real ticket through T3 and `gh` with throwaway PHP scripts.
 2. **Run one ticket.** The app takes a single ticket from Waiting to Done, with a bare status page. Restarting the app halfway through must not lose or repeat work.
 3. **Run a queue.** Epics, blockers, stuck tickets, the queue screen, and the Go button for building.
 4. **Prompts and review.** The prompt editor, templates, the review page and sending changes back.
@@ -216,16 +220,9 @@ Each stage is a candidate epic, and each one leaves you with something you can u
 
 After stage 3 it can work through tickets that already exist in another project. After stage 4 it can work on its own stage 5.
 
-## Questions stage 1 must answer
+## What stage 1 showed
 
-I have read the help text for these commands and looked at the data they return. I have not run a job through them.
-
-1. Does `t3 thread start --worktree --branch --output-schema --wait --json` behave as described, and what does each kind of failure look like?
-2. What does a thread report when it hits a usage limit, and does it resume by itself?
-3. Can the app reconnect to a running thread after a restart by using `t3 thread show`? That command returns messages and status, but I have not confirmed it returns the structured result. If it does not, the agent also has to post its result somewhere the app can read.
-4. Which permission mode do these threads get? The command has no flag for it, so it probably comes from the T3 project's default.
-5. Does T3 have to be open on the desktop, or can its background service run the queue alone?
-6. Can we build a small PHP and Symfony test app into a single program that serves a page, opens SQLite and runs `t3` and `gh`? The tools to try are FrankenPHP and static-php-cli.
+The answers are in [stage-1-findings.md](stage-1-findings.md). One question cannot be tested on demand: what a Claude usage limit looks like through the `t3` command.
 
 ## Decisions
 
