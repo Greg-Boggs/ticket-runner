@@ -129,6 +129,35 @@ final class ReviewControllerTest extends WebTestCase
         self::assertSelectorNotExists('#to-review');
     }
 
+    public function testSendingChangesBack(): void
+    {
+        $this->database->run("UPDATE ticket SET state = 'ready_for_you' WHERE number = 1");
+        $this->reviews->save(1, StopAt::Pr, self::COMMIT, ticketId: $this->ids[1]);
+        $this->checks('success');
+        $this->client->setServerParameter('HTTP_SEC_FETCH_SITE', 'same-origin');
+        $page = $this->client->request('GET', '/projects/1/review');
+        $token = (string) $page->filter('[name=token]')->attr('value');
+        self::assertSelectorExists('#notes[form="go-form"]');
+
+        // Go with notes sends them back too, in case the script did not run.
+        $this->client->request('POST', '/projects/1/go', ['token' => $token, 'action' => 'go', 'until' => 'epic', 'notes' => 'Use '.self::BAD]);
+        self::assertResponseRedirects('/projects/1/review?sent=1');
+        self::assertSame([['state' => 'fixing_review']], $this->database->select('SELECT state FROM ticket WHERE number = 1'));
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('.good', 'Your changes were sent.');
+        self::assertSelectorNotExists('#notes[form]');
+
+        $this->client->request('POST', '/projects/1/go', ['token' => $token, 'action' => 'back', 'notes' => 'Again.']);
+        self::assertResponseRedirects('/projects/1/review?moved=1');
+
+        // The agent answers your notes.
+        $jobs = new JobStore($this->database, new NativeClock());
+        $jobs->finish($jobs->start($this->ids[1], 'fix_review', 1, 'Do it.', 'codex', 'some-model', null), 'completed', ['summary' => 'Made it blue.', 'try' => 'Open /blue.']);
+        $this->client->request('GET', '/projects/1/review');
+        self::assertSelectorTextSame('#answer', 'Made it blue.');
+        self::assertSelectorTextContains('[data-part=review]', 'Open /blue.');
+    }
+
     public function testAnEpic(): void
     {
         $this->reviews->save(1, StopAt::Epic, self::COMMIT, epic: 10);

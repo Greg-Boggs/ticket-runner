@@ -10,6 +10,7 @@ use App\GitHub\GitHubException;
 use App\Go\Stop;
 use App\Go\StopAt;
 use App\Project\Project;
+use App\Runner\AgentStep;
 use App\Storage\FindingStore;
 use App\Storage\JobStore;
 use App\Storage\ProjectStore;
@@ -48,7 +49,8 @@ final readonly class ReviewView
             return null;
         }
         $stop = $this->withTests($project, $stop);
-        $results = $this->jobs->buildResults($project->id);
+        $results = $this->jobs->results($project->id, AgentStep::Build);
+        $fixes = $this->jobs->results($project->id, AgentStep::FixReview);
         $open = $this->findings->notFixed($project->id);
 
         $epics = [];
@@ -90,7 +92,9 @@ final readonly class ReviewView
             $epics[$number] ??= ['number' => $number, 'title' => $epic, 'tickets' => []];
             $epics[$number]['tickets'][] = $ticket + [
                 'summary' => self::text($result, 'summary') ?: ($this->isFinishedByHand($id) ? 'You finished this one yourself.' : 'The agent did not say what it changed.'),
-                'try' => self::text($result, 'try'),
+                'notes' => self::text($fixes[$id] ?? null, 'summary'),
+                // Your notes can have changed how it works.
+                'try' => self::text($fixes[$id] ?? null, 'try') ?: self::text($result, 'try'),
                 'undone' => self::text($result, 'undone'),
                 'chat' => null === $result ? null : $result['job'],
             ];

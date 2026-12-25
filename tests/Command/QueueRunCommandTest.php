@@ -14,6 +14,7 @@ use App\Storage\Database;
 use App\Storage\DataFolder;
 use App\Storage\GoStore;
 use App\Storage\JobStore;
+use App\Storage\NoteStore;
 use App\Storage\ProjectStore;
 use App\Storage\ReviewStore;
 use App\Storage\StepSettingStore;
@@ -267,6 +268,50 @@ final class QueueRunCommandTest extends KernelTestCase
         $this->work();
         $stop = $this->stop();
         self::assertSame([StopAt::Pr, $id, $commit, true], [$stop?->kind, $stop?->ticketId, $stop?->commit, $stop?->isNow($go->get($this->project))]);
+    }
+
+    public function testNotesBecomeTicketsOnce(): void
+    {
+        $this->ticket(1, 10);
+        $this->ticket(2, 20);
+        $this->database->run("UPDATE ticket SET state = 'done' WHERE number = 1");
+        $notes = new NoteStore($this->database);
+        $notes->add($this->project, 10, 'Use blue.', 'Use blue, please.');
+        $notes->add($this->project, 10, 'Use a bigger font.', 'Use a bigger font.');
+        $mark = $notes->all($this->project)[0]['mark'];
+        // The app was stopped after it made the first issue, and before it had a parent.
+        $this->fake(
+            'gh',
+            ['out' => [['number' => 30, 'body' => 'Use blue. <!-- ticket-runner: '.$mark.' -->']]],
+            self::issue(30),
+            ['out' => ''],
+            ['out' => [['number' => 30, 'body' => 'Use blue. <!-- ticket-runner: '.$mark.' -->']]],
+            ['out' => "https://github.com/example/shop/issues/31\n"],
+            self::issue(30, [9]),
+            self::issue(31, [9]),
+        );
+        $go = new GoStore($this->database);
+        $go->go($this->project, StopAt::Epic, 10);
+        $this->work();
+
+        self::assertSame([], $notes->all($this->project));
+        self::assertSame([[30, 10], [31, 10]], array_map(array_values(...), $this->database->select('SELECT number, epic_number FROM ticket WHERE number > 2 ORDER BY position')));
+        $calls = (string) file_get_contents($this->folder.'/gh.calls');
+        self::assertStringContainsString('"issue","edit","30","--repo","example\/shop","--parent","10"', $calls);
+        self::assertStringContainsString('"--title","Use a bigger font.","--body-file","-","--parent","10"', $calls);
+        self::assertSame(['#30 is blocked by #9 (not chosen for this project).', '#31 is blocked by #9 (not chosen for this project).'], $go->get($this->project)->problems, 'It did not go on to the next epic.');
+    }
+
+    public function testNothingElseStartsAfterNotesOnAPullRequest(): void
+    {
+        $five = $this->ticket(5);
+        $this->ticket(6);
+        $this->database->run("UPDATE ticket SET state = 'stuck', stuck_reason = 'agent_failed', stuck_in = 'fixing_review', labelled = 1 WHERE number = 5");
+        $go = new GoStore($this->database);
+        $go->go($this->project, StopAt::Pr, null, $five);
+        $this->work();
+        self::assertSame(['#5 is stuck: agent failed.'], $go->get($this->project)->problems);
+        self::assertSame([['state' => 'waiting']], $this->database->select('SELECT state FROM ticket WHERE number = 6'));
     }
 
     private function stop(): ?Stop

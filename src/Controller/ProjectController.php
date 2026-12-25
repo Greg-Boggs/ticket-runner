@@ -16,6 +16,7 @@ use App\Project\NewProject;
 use App\Project\Project;
 use App\Project\Reorder;
 use App\Storage\GoStore;
+use App\Storage\NoteStore;
 use App\Storage\ProjectStore;
 use App\Storage\ReviewStore;
 use App\View\QueueView;
@@ -38,6 +39,7 @@ final class ProjectController extends AbstractController
         private readonly GoButton $go,
         private readonly GoStore $goStore,
         private readonly ReviewStore $reviews,
+        private readonly NoteStore $notes,
     ) {
     }
 
@@ -95,12 +97,20 @@ final class ProjectController extends AbstractController
     public function go(int $project, Request $request): Response
     {
         $this->project($project);
-        $stopAt = StopAt::tryFrom($request->request->getString('until'));
         $action = GoAction::tryFrom($request->request->getString('action'));
+        // The menu is not there when everything is done, but you can still send notes.
+        $stopAt = StopAt::tryFrom($request->request->getString('until')) ?? (GoAction::Back === $action ? StopAt::Pr : null);
         if (null === $stopAt || null === $action) {
             throw new BadRequestHttpException();
         }
-        $done = $this->go->press($project, $request->request->getString('token'), $stopAt, $action);
+        $token = $request->request->getString('token');
+        // Notes are only sent along while they can be sent back. Go must never merge something that you wrote notes on.
+        if (GoAction::Back === $action || (GoAction::Go === $action && '' !== trim($request->request->getString('notes')))) {
+            $done = $this->go->sendBack($project, $token, $request->request->getString('notes'));
+
+            return $this->redirectToRoute('review', ['project' => $project, $done ? 'sent' : 'moved' => 1], Response::HTTP_SEE_OTHER);
+        }
+        $done = $this->go->press($project, $token, $stopAt, $action);
 
         return $this->redirectToRoute('project', ['project' => $project] + ($done ? [] : ['moved' => 1]), Response::HTTP_SEE_OTHER);
     }
@@ -173,7 +183,7 @@ final class ProjectController extends AbstractController
      */
     private function data(int $project): array
     {
-        return ['project' => $this->project($project), 'queue' => $this->queue->of($project), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'stop' => $this->reviews->find($project), 'zone' => LocalTimeZone::get()];
+        return ['project' => $this->project($project), 'queue' => $this->queue->of($project), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'stop' => $this->reviews->find($project), 'notes' => $this->notes->all($project), 'zone' => LocalTimeZone::get()];
     }
 
     /**

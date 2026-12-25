@@ -183,7 +183,7 @@ final class TicketRunnerTest extends TestCase
     {
         $this->stuck(TicketState::Testing, 'completed', 'mcp:1', 'Add tests.');
         $this->gh(self::prs(self::pr()), self::prs(self::pr()), ...self::checks('success'));
-        $this->t3(self::thread('mcp:1', 'ticket/289', '/w'), ['out' => ['ok' => true]], $this->pushes(self::built(['answers' => []])));
+        $this->t3(self::thread('mcp:1', 'ticket/289', '/w'), ['out' => ['ok' => true]], $this->pushes(self::built(['summary' => 'Added them.', 'try' => ''])));
 
         $states = [];
         $this->work($states);

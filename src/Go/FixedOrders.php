@@ -27,4 +27,9 @@ final readonly class FixedOrders implements Orders
     {
         return null;
     }
+
+    public function ticket(): ?int
+    {
+        return null;
+    }
 }

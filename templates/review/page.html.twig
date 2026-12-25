@@ -2,9 +2,11 @@
 
 {% block title %}Review {{ project.name }}{% endblock %}
 
-{% block scripts %}<script src="/now.js" type="module"></script>{% endblock %}
+{% block scripts %}<script src="/notes.js" type="module"></script>{% endblock %}
 
 {% block body %}
     <p><a href="{{ path('project', {project: project.id}) }}">{{ project.name }}: all tickets</a></p>
+    {% if moved %}<p class="notice" role="alert">Nothing was sent, because things had moved on since you opened the page. This is how it is now.</p>{% endif %}
+    {% if sent %}<p class="notice good" role="status">Your changes were sent.</p>{% endif %}
     {{ include('_live.html.twig', {template: 'review/_now.html.twig', from: path('review_now', {project: project.id})}) }}
 {% endblock %}

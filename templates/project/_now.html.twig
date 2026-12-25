@@ -43,6 +43,7 @@
             <ul>{% for problem in state.problems %}<li class="text">{{ problem }}</li>{% endfor %}</ul>
         </div>
     {% endif %}
+    {% if notes %}<p class="notice">{{ notes|length == 1 ? 'A ticket' : notes|length ~ ' tickets' }} from your notes {{ notes|length == 1 ? 'is' : 'are' }} still to be made on GitHub.</p>{% endif %}
     {% if stop and stop.isNow(state) %}
         <p class="notice good">{{ {pr: 'A PR is ready for your review.', epic: 'The epic is complete.', project: 'The project is complete.'}[stop.kind.value] }} <a id="to-review" href="{{ path('review', {project: project.id}) }}">See what to look at</a></p>
     {% endif %}

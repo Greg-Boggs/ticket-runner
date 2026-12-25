@@ -52,6 +52,7 @@
         <h1>Nothing to review yet</h1>
         <p>This page fills in when Go reaches its stopping point.</p>
     </div>
+    <div data-part="notes"></div>
 {% else %}
     {% set stop = review.stop %}
     {% set is_pr = stop.kind.value == 'pr' %}
@@ -69,6 +70,11 @@
                 {{ show.links(project, ticket) }}
                 <h2>What changed</h2>
                 <p class="text">{{ ticket.summary }}</p>
+                {% if ticket.notes %}
+                    <h2>What became of your notes</h2>
+                    <p class="text" id="answer">{{ ticket.notes }}</p>
+                    <p>The tests ran again after this, but the AI review did not.</p>
+                {% endif %}
                 <h2>Try it yourself</h2>
                 <p class="text">{{ ticket.try ?: 'The agent did not say how to try it.' }}</p>
                 <p>To get this code, run <code>gh pr checkout {{ ticket.prNumber }} --detach</code> in the project’s folder.</p>
@@ -91,5 +97,27 @@
                 <p>Nothing was merged.</p>
             {% endfor %}
         {% endif %}
+    </div>
+    {% set can_send = stop.isNow(state) %}
+    {# The box stays when Go is working, so that what you are typing is not lost. It is only part of the form when it can be sent. #}
+    <div class="field" data-part="notes">
+        <label for="notes">Want changes? Type them here</label>
+        <textarea id="notes" name="notes" rows="4" maxlength="{{ constant('App\\Project\\Notes::MAX_LENGTH') }}" aria-describedby="notes-help" data-project="{{ project.id }}" data-button="Send my changes back" data-says="
+            {%- if is_pr -%}
+                The agent that built the PR changes it, and the tests run again. Then it stops for you. Nothing merges, and no other ticket starts.
+            {%- elseif stop.kind.value == 'epic' -%}
+                Your notes become new tickets in this epic. It builds and merges them, and then stops for you. The next epic does not start.
+            {%- else -%}
+                Your notes become new tickets. It builds and merges them, and then stops for you.
+            {%- endif -%}
+        "{{ can_send ? ' form="go-form"' }}></textarea>
+        <p class="dim" id="notes-help">
+            {%- if not can_send -%}
+                You can send this when Go stops for you again.
+            {%- else -%}
+                Leave this empty if it looks good. If you type something, the button at the top sends it back.
+                {%- if not is_pr %} Start a line with “- ” for each change that should be its own ticket.{% endif -%}
+            {%- endif -%}
+        </p>
     </div>
 {% endif %}

@@ -29,4 +29,9 @@ final readonly class SavedOrders implements Orders
     {
         return $this->store->get($this->projectId)->epic;
     }
+
+    public function ticket(): ?int
+    {
+        return $this->store->get($this->projectId)->ticket;
+    }
 }
