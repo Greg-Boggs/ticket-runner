@@ -27,6 +27,10 @@ file_put_contents($script.'.calls', json_encode([
     'input' => [] !== array_intersect(['--body-file', 'body=@-'], $arguments) ? stream_get_contents(\STDIN) : null,
 ])."\n", \FILE_APPEND);
 
+if (isset($reply['run'])) {
+    exec($reply['run'], $output, $failed);
+    0 === $failed || throw new RuntimeException('The command in the reply failed.');
+}
 fwrite(\STDOUT, is_string($reply['out'] ?? '') ? $reply['out'] ?? '' : json_encode($reply['out']));
 fwrite(\STDERR, $reply['err'] ?? '');
 exit($reply['exit'] ?? 0);

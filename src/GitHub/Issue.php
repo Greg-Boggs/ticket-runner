@@ -8,7 +8,7 @@ final readonly class Issue
 {
     /**
      * @param list<string> $labels
-     * @param list<int>    $openBlockers numbers of the issues that block this one and are not closed
+     * @param list<string> $openBlockers the issues that block this one and are not closed, such as "#12", or "owner/name#12" for another repository
      */
     public function __construct(
         public int $number,

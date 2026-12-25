@@ -114,6 +114,20 @@ final readonly class T3
     }
 
     /**
+     * Whether an agent is at work in a thread now. One that waits for an answer is not, and neither is one that was deleted.
+     */
+    public function isWorking(string $threadId): bool
+    {
+        try {
+            $thread = $this->show($threadId);
+        } catch (T3Exception $e) {
+            return str_contains($e->getMessage(), 'is no longer available') ? false : throw $e;
+        }
+
+        return $thread->status->isWorking() && !$thread->hasQuestion;
+    }
+
+    /**
      * Finds the thread that works on a branch, for when the app stopped before it could save the thread's id.
      *
      * The list has titles but no branches, so the title narrows it down first.

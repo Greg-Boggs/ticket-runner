@@ -31,17 +31,18 @@ final readonly class TicketRunner
     }
 
     /**
-     * @param callable(Ticket): void $onChange called after every saved change
-     * @param bool                   $approved you want the PR merged if it is ready for you now
+     * @param callable(Ticket): void $onChange     called after every saved change
+     * @param bool                   $approved     you want the PR merged if it is ready for you now
+     * @param bool                   $stopAtEachPr you want to look at a PR before it is merged
      */
-    public function run(int $ticketId, callable $onChange, bool $approved = false): Ticket
+    public function run(int $ticketId, callable $onChange, bool $approved = false, bool $stopAtEachPr = true): Ticket
     {
         $ticket = $this->tickets->get($ticketId);
         // One approval is for the PR as it is now. If it changes on the way, it comes back to you.
         $answer = $approved && TicketState::ReadyForYou === $ticket->progress->state ? new Happening(TicketEvent::YouApproved) : null;
         while (null !== $happening = $answer ?? $this->next($ticket)) {
             $answer = null;
-            $step = $this->machine->next($ticket->progress, $happening->event, new TicketRules(stopAtEachPr: true, allowNoTests: $ticket->allowNoTests));
+            $step = $this->machine->next($ticket->progress, $happening->event, new TicketRules($stopAtEachPr, allowNoTests: $ticket->allowNoTests));
             $ticket = $this->tickets->advance($ticket, $step->progress, $happening);
             $onChange($ticket);
         }

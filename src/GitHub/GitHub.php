@@ -150,6 +150,20 @@ final readonly class GitHub
     }
 
     /**
+     * Here GitHub names the repository only in the address.
+     *
+     * @param array<mixed> $issue
+     */
+    private static function reference(Repository $from, array $issue): string
+    {
+        if (1 !== preg_match('~^https://github\.com/([^/]+/[^/]+)/~', self::text($issue, 'url'), $address)) {
+            throw new GitHubException('GitHub gave an issue an address this app does not understand.');
+        }
+
+        return (0 === strcasecmp($address[1], $from->name) ? '' : $address[1]).'#'.self::int($issue, 'number');
+    }
+
+    /**
      * @param array<mixed> $issue
      */
     private static function home(array $issue): string
@@ -176,7 +190,7 @@ final readonly class GitHub
             'OPEN' === self::text($data, 'state'),
             array_map(static fn (array $label): string => self::text($label, 'name'), self::rows($data['labels'] ?? null)),
             $parent,
-            array_values(array_map(static fn (array $blocker): int => self::int($blocker, 'number'), $open)),
+            array_values(array_map(static fn (array $blocker): string => self::reference($repository, $blocker), $open)),
         );
     }
 

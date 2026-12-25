@@ -470,7 +470,7 @@ final class TicketRunnerTest extends TestCase
 
     public function testABlockedTicketDoesNotStart(): void
     {
-        $this->gh(self::issue([['number' => 12, 'state' => 'OPEN']]));
+        $this->gh(self::issue([['number' => 12, 'state' => 'OPEN', 'url' => 'https://github.com/example/shop/issues/12']]));
 
         try {
             $this->work();
@@ -713,7 +713,7 @@ final class TicketRunnerTest extends TestCase
     {
         $gitHub = new GitHub(__DIR__.'/../Fake/gh', $this->clock);
         $prs = new PullRequests($gitHub, new Git());
-        $agents = new AgentWork(new T3(__DIR__.'/../Fake/t3'), new JobStore($this->database, $this->clock), new StepSettingStore($this->database), $this->clock, $this->events);
+        $agents = new AgentWork(new T3(__DIR__.'/../Fake/t3'), new JobStore($this->database, $this->clock), new TicketStore($this->database, $this->clock), new StepSettingStore($this->database), $this->clock, $this->events);
         $tickets = new TicketStore($this->database, $this->clock);
         $runner = new TicketRunner(
             $tickets,
