@@ -25,6 +25,17 @@ if (in_array('effort=?', $argv, true) && false !== $models = getenv('FAKE_T3_MOD
     exit(1);
 }
 
+// What the app asks from time to time, to see whether t3 can be used. FAKE_T3_READY has the version, or an error.
+$ready = getenv('FAKE_T3_READY') ?: 'v0.1.17';
+if ('--version' === ($argv[1] ?? null)) {
+    echo 't3 '.(str_starts_with($ready, 'v') ? $ready : 'v0.1.17')."\n";
+    exit(0);
+}
+if (['thread', 'list', '--project', '/'] === array_slice($argv, 1, 4)) {
+    fwrite(\STDERR, str_starts_with($ready, 'v') ? "No T3 Code project matches '/'. Pass a project id or a path inside a project." : $ready);
+    exit(1);
+}
+
 $script = (string) getenv('FAKE_T3');
 $replies = json_decode((string) file_get_contents($script), true, flags: \JSON_THROW_ON_ERROR);
 $reply = array_shift($replies) ?? throw new LogicException('The test did not expect another call to t3.');

@@ -30,6 +30,7 @@
         {% endfor %}
     </ul>
 {% endmacro %}
+{{ include('_ready.html.twig') }}
 {{ include('project/_go.html.twig') }}
 <div data-part="tickets" data-say="{{ queue.now }}">
     {% if queue.isRunning and not bar.isGoing %}

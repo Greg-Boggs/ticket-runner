@@ -61,6 +61,18 @@ final class SetupControllerTest extends WebTestCase
         (new Filesystem())->remove($this->folder);
     }
 
+    public function testItShowsWhatAgentsMayDo(): void
+    {
+        $this->client->request('GET', '/projects/1/setup');
+        self::assertSelectorTextContains('#permission', 'could not find out');
+        self::assertSelectorNotExists('#resumes');
+
+        file_put_contents($this->folder.'/userdata/settings.json', '{"x": 1}');
+        $this->client->request('GET', '/projects/1/setup');
+        self::assertSelectorTextContains('#permission', 'Full access.');
+        self::assertSelectorTextContains('#resumes', 'Resume after usage limits');
+    }
+
     public function testTheMenusOfferWhatT3Offers(): void
     {
         $page = $this->client->request('GET', '/projects/1/setup');

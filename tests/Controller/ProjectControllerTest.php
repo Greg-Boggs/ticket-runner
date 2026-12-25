@@ -90,6 +90,29 @@ final class ProjectControllerTest extends WebTestCase
         self::assertSame(['Shop', 'example/shop', 'work', $this->folder.'/shop'], [$project->name, $project->repository->name, $project->repository->account, $project->folder]);
     }
 
+    public function testAProblemTurnsGoOffUntilItIsFixed(): void
+    {
+        $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->projects->savePlan(1, 'A plan');
+        $_ENV['FAKE_T3_READY'] = 'No running T3 Code server uses /x.';
+        try {
+            $this->client->request('GET', '/');
+        } finally {
+            unset($_ENV['FAKE_T3_READY']);
+        }
+        self::assertSelectorTextContains('#problems', 'T3 Code is not running.');
+        self::assertSelectorTextSame('#problems pre', 't3 serve');
+        $this->client->request('GET', '/projects/1');
+        self::assertSelectorTextContains('#problems', 'T3 Code is not running.');
+        self::assertSelectorTextSame('#go[disabled]', 'Fix 1 problem first');
+
+        // The clock of the app stands still in tests.
+        $this->database->run('UPDATE ready SET looked_at = 0');
+        $this->client->request('GET', '/projects/1/now');
+        self::assertSelectorNotExists('#problems');
+        self::assertSelectorTextSame('#go[disabled]', 'Choose agents first');
+    }
+
     public function testAPlan(): void
     {
         $this->projects->add('Shop', 'example/shop', '/shop', 'home');

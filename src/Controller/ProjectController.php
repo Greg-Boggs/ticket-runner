@@ -15,9 +15,11 @@ use App\Project\InvalidProject;
 use App\Project\NewProject;
 use App\Project\Project;
 use App\Project\Reorder;
+use App\Setup\Doctor;
 use App\Storage\GoStore;
 use App\Storage\NoteStore;
 use App\Storage\ProjectStore;
+use App\Storage\ReadyStore;
 use App\Storage\ReviewStore;
 use App\View\QueueView;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -43,6 +45,8 @@ final class ProjectController extends AbstractController
         private readonly GoStore $goStore,
         private readonly ReviewStore $reviews,
         private readonly NoteStore $notes,
+        private readonly Doctor $doctor,
+        private readonly ReadyStore $ready,
     ) {
     }
 
@@ -90,6 +94,8 @@ final class ProjectController extends AbstractController
     #[Route('/{project<\d+>}/now', name: '_now', methods: ['GET'])]
     public function now(int $project): Response
     {
+        $this->doctor->look();
+
         return $this->render('project/_now.html.twig', $this->data($project));
     }
 
@@ -216,7 +222,9 @@ final class ProjectController extends AbstractController
      */
     private function data(int $project): array
     {
-        return ['project' => $this->project($project), 'queue' => $this->queue->of($project), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'stop' => $this->reviews->find($project), 'notes' => array_filter($this->notes->all($project), static fn (array $note): bool => NoteStore::TICKET === $note['kind']), 'zone' => LocalTimeZone::get()];
+        $found = $this->project($project);
+
+        return ['project' => $found, 'ready' => $this->ready->last()?->for($found->repository->account), 'queue' => $this->queue->of($project), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'stop' => $this->reviews->find($project), 'notes' => array_filter($this->notes->all($project), static fn (array $note): bool => NoteStore::TICKET === $note['kind']), 'zone' => LocalTimeZone::get()];
     }
 
     /**

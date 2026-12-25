@@ -7,6 +7,7 @@ namespace App\GitHub;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Process\Exception\ExceptionInterface as ProcessException;
+use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
 /**
@@ -59,6 +60,22 @@ final readonly class GitHub
     }
 
     /**
+     * Null means that there is no such command.
+     */
+    public function version(): ?string
+    {
+        $process = $this->execute(['--version'], []);
+        if (127 === $process->getExitCode() && !is_file($this->command) && null === new ExecutableFinder()->find($this->command)) {
+            return null;
+        }
+        if (!$process->isSuccessful() || 1 !== preg_match('/\d+\.\d+\.\d+/', $process->getOutput(), $version)) {
+            throw new GitHubException(trim($process->getErrorOutput()) ?: 'The gh command does not say its version.');
+        }
+
+        return $version[0];
+    }
+
+    /**
      * The accounts that gh is signed in to, the active one first.
      *
      * @return list<string>
@@ -71,10 +88,17 @@ final readonly class GitHub
             throw new GitHubException(trim($process->getErrorOutput()) ?: 'gh did not say which accounts it is signed in to.');
         }
         $accounts = [];
+        $error = null;
         foreach (self::rows(self::map($data['hosts'] ?? null)['github.com'] ?? []) as $row) {
             if ('success' === ($row['state'] ?? null)) {
                 $accounts[self::text($row, 'login')] = true === ($row['active'] ?? null);
+            } elseif (\is_string($row['error'] ?? null) && !str_contains($row['error'], '401')) {
+                // GitHub did not turn the sign-in down, so this says nothing about the account.
+                $error = $row['error'];
             }
+        }
+        if ([] === $accounts && null !== $error) {
+            throw new GitHubException('GitHub cannot be reached. '.$error);
         }
         arsort($accounts);
 

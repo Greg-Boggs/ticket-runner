@@ -50,7 +50,9 @@ Yes, but **`t3 thread show` does not return the structured result**. It returns 
 
 ### 4. Which permission mode do threads get?
 
-`full-access` on the machine tested. The command has no flag for it, but `runtimeMode` appears in the JSON, so the app can check it. Where the default comes from is not confirmed.
+`full-access` on the machine tested. The command has no flag for it, but `runtimeMode` appears in the JSON, so the app can check it.
+
+Found in #42: the default is T3's own setting. `userdata/settings.json` in T3's data folder has it as `defaultRuntimeMode`, or for one project under `projectSettingsOverrides`, and leaves it out while it is `full-access`. A new thread got the mode of its project, or else the one for all projects. "Resume after usage limits" is `autoResumeLimitedThreads` in the same file.
 
 ### 5. Does the desktop app have to be open?
 

@@ -19,6 +19,7 @@ use App\Setup\Template;
 use App\Storage\GoStore;
 use App\Storage\ProjectStore;
 use App\Storage\StepSettingStore;
+use App\T3\Settings;
 use App\T3\T3Exception;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -39,6 +40,7 @@ final class SetupController extends AbstractController
         private readonly AgentMenus $menus,
         private readonly GoStore $go,
         private readonly Template $template,
+        private readonly Settings $t3Settings,
     ) {
     }
 
@@ -150,6 +152,8 @@ final class SetupController extends AbstractController
             'problems' => $problems,
             'agents' => $agents,
             'down' => $down,
+            'permission' => $this->t3Settings->permissionMode($project->folder),
+            'resumes' => $this->t3Settings->resumesAfterLimits(),
             'saved' => $saved && [] === $problems && null === $down,
             'leftOut' => $saved ? array_map(static fn (AgentStep $step): string => $step->label(), $this->template->leftOut($project)) : [],
         ], new Response(status: null === $down ? $status : Response::HTTP_BAD_GATEWAY));

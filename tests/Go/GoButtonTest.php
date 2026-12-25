@@ -9,11 +9,14 @@ use App\Go\GoButton;
 use App\Go\StopAt;
 use App\Runner\AgentStep;
 use App\Runner\StepSetting;
+use App\Setup\Problem;
+use App\Setup\Readiness;
 use App\Storage\Database;
 use App\Storage\DataFolder;
 use App\Storage\GoStore;
 use App\Storage\NoteStore;
 use App\Storage\ProjectStore;
+use App\Storage\ReadyStore;
 use App\Storage\ReviewStore;
 use App\Storage\StepSettingStore;
 use App\Storage\TicketStore;
@@ -32,6 +35,7 @@ final class GoButtonTest extends TestCase
     private GoButton $button;
     private ProjectStore $projects;
     private StepSettingStore $settings;
+    private ReadyStore $ready;
 
     protected function setUp(): void
     {
@@ -39,7 +43,7 @@ final class GoButtonTest extends TestCase
         $this->database = new Database(new DataFolder($this->folder), __DIR__.'/../../migrations');
         $this->projects = new ProjectStore($this->database, new MockClock());
         $this->store = new GoStore($this->database);
-        $this->button = new GoButton($this->database, $this->store, $this->projects, new TicketStore($this->database, new MockClock()), new TicketMachine(), $this->settings = new StepSettingStore($this->database), new ReviewStore($this->database, new MockClock()), new NoteStore($this->database));
+        $this->button = new GoButton($this->database, $this->store, $this->projects, new TicketStore($this->database, new MockClock()), new TicketMachine(), $this->settings = new StepSettingStore($this->database), new ReviewStore($this->database, new MockClock()), new NoteStore($this->database), $this->ready = new ReadyStore($this->database));
         $this->projects->add('Shop', 'example/shop', '/shop', 'someone');
         $this->settings->save(1, AgentStep::Build, new StepSetting(new AgentChoice('codex', 'builder')));
         $this->settings->save(1, AgentStep::Review, new StepSetting(new AgentChoice('claudeAgent', 'reviewer')));
@@ -48,6 +52,25 @@ final class GoButtonTest extends TestCase
     protected function tearDown(): void
     {
         (new Filesystem())->remove($this->folder);
+    }
+
+    public function testItIsOffWhileSomethingIsWrong(): void
+    {
+        $this->projects->savePlan(1, 'A plan');
+        $button = fn (): string => $this->button->bar(1)->choice(StopAt::Pr)->button;
+        self::assertSame('Write the docs', $button(), 'Nobody has looked yet.');
+
+        $this->ready->save(new Readiness([new Problem('One.', 'a')], accounts: ['someone']));
+        self::assertFalse($this->button->bar(1)->isOn);
+        self::assertSame('Fix 1 problem first', $button());
+        $token = $this->button->bar(1)->token;
+        self::assertFalse($this->button->press(1, $token, StopAt::Pr, GoAction::Go));
+
+        $this->ready->save(new Readiness([new Problem('One.', 'a')], accounts: ['someone-else']));
+        self::assertSame('Fix 2 problems first', $button(), 'The account of the project is signed out too.');
+
+        $this->ready->save(new Readiness(warnings: ['Untested.'], accounts: ['Someone']));
+        self::assertTrue($this->button->press(1, $token, StopAt::Pr, GoAction::Go));
     }
 
     /**

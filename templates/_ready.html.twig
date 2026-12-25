@@ -1,0 +1,10 @@
+{# What is wrong with t3 and gh. It is a part of its own, so that it can come and go without touching the rest. #}
+<div data-part="ready">
+    {% if ready and ready.problems %}
+        <div class="notice" id="problems">
+            <p><strong>{{ ready.problems|length == 1 ? 'Agents cannot work yet.' : 'Agents cannot work yet, for ' ~ ready.problems|length ~ ' reasons.' }}</strong></p>
+            <ul>{% for problem in ready.problems %}<li><p class="text">{{ problem.text }}</p><pre>{{ problem.command }}</pre></li>{% endfor %}</ul>
+        </div>
+    {% endif %}
+    {% if ready %}{% for warning in ready.warnings %}<p class="notice">{{ warning }}</p>{% endfor %}{% endif %}
+</div>

@@ -42,6 +42,7 @@ final class ReviewControllerTest extends WebTestCase
         $this->folder = sys_get_temp_dir().'/ticket-runner-test-'.bin2hex(random_bytes(6));
         mkdir($this->folder);
         $_ENV['TICKET_RUNNER_DATA'] = $_SERVER['TICKET_RUNNER_DATA'] = $this->folder.'/data';
+        $_ENV['T3_COMMAND'] = $_SERVER['T3_COMMAND'] = __DIR__.'/../Fake/t3';
         $_ENV['GH_COMMAND'] = $_SERVER['GH_COMMAND'] = __DIR__.'/../Fake/gh';
         $_ENV['FAKE_GH'] = $this->folder.'/gh';
         $_ENV['FAKE_GH_ACCOUNTS'] = '{"someone":"token"}';
@@ -75,7 +76,7 @@ final class ReviewControllerTest extends WebTestCase
     protected function tearDown(): void
     {
         parent::tearDown();
-        foreach (['TICKET_RUNNER_DATA', 'GH_COMMAND', 'FAKE_GH', 'FAKE_GH_ACCOUNTS'] as $name) {
+        foreach (['TICKET_RUNNER_DATA', 'T3_COMMAND', 'GH_COMMAND', 'FAKE_GH', 'FAKE_GH_ACCOUNTS'] as $name) {
             unset($_ENV[$name], $_SERVER[$name]);
         }
         (new Filesystem())->remove($this->folder);

@@ -2,6 +2,7 @@
 
 {% block body %}
     <h1>Projects</h1>
+    {{ include('_ready.html.twig') }}
     {% if projects %}
         <ul class="rows">
             {% for project in projects %}

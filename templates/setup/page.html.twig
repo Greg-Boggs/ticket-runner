@@ -10,6 +10,14 @@
     {% if down %}<p class="notice text" role="alert">T3 Code could not be asked, so nothing can be changed now. {{ down }}</p>{% endif %}
     {% if saved %}<p class="notice good" role="status">Saved. It applies from the next job. An agent that is at work now is not affected. New projects start with this setup.</p>{% endif %}
     {% if saved and leftOut %}<p class="notice">New projects get the original prompt for “{{ leftOut|join('”, “') }}”, because yours names your GitHub account or has a token in it.</p>{% endif %}
+    <h2>What agents may do</h2>
+    {% if permission %}
+        <p id="permission"{{ permission.value == 'full-access' ? '' : ' class="notice"' }}><strong>{{ permission.label }}.</strong> {{ permission.meaning }}</p>
+    {% else %}
+        <p id="permission">The app could not find out which permission mode T3 Code gives to agents in this project.</p>
+    {% endif %}
+    <p class="dim">This is a setting of T3 Code, and the app cannot change it. You find it in the settings there, for all projects or for one.</p>
+    {% if resumes is same as(false) %}<p class="notice" id="resumes">After a usage limit, T3 Code does not carry on by itself. A ticket that hits a limit then gets stuck. Turn on “Resume after usage limits” in the settings of T3 Code, under Threads.</p>{% endif %}
     <h2>The steps</h2>
     <p>Everything works as it is, once you have chosen who builds and who reviews. The menus show what your T3 Code offers. You can change this at any time.</p>
     {% if not agents and not down %}<p class="notice">The list of models could not be read from T3 Code. Write the names as T3 Code uses them. They are checked when you save.</p>{% endif %}
