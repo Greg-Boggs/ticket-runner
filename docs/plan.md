@@ -57,18 +57,23 @@ The label changes with the project:
 | Building | Pause. You can also change the stopping point while it runs |
 | Paused | Carry on with #289 |
 | 3 tickets stuck in a row | Decide on 3 tickets first (off until you have) |
-| PR is ready for review | Merge #351, start #290 |
+| PR is ready for review | Merge PR #351, start #290 |
 | Epic is complete | Start epic 4 |
+| No ticket is free to start | Look again. It asks GitHub whether the blockers are closed yet |
 | Project is complete | All done (off) |
 | Any review, once you type notes | Send my changes back |
 
 A new project starts on "the PR is ready for review", so the first stop is the docs PR. After that the default is "the epic is complete".
+
+Changing the menu can change the label too. If you stop at the epic, nothing outside that epic starts, so the button does not offer it.
 
 Three rules sit behind the button:
 
 - **A stuck ticket never counts as complete.** The app finishes the other tickets it can, then stops and asks. The epic is complete once each stuck ticket is merged or you skip it.
 - **The order never changes.** Go can run through several steps in one press, but docs always come before epics, epics before tickets, and tickets before code.
 - **The server decides what Go means.** The page sends the state it was showing. If the project has moved on since, the app refuses and refreshes the page, so a stale tab or a double click cannot merge the wrong thing.
+
+If GitHub, Git or T3 cannot be reached, the app tries again every 30 seconds. After 10 tries it stops and shows you the error.
 
 ## The screens
 

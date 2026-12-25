@@ -1,0 +1,215 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Go;
+
+use App\Runner\Happening;
+use App\Runner\StuckInARow;
+use App\Storage\Database;
+use App\Storage\GoStore;
+use App\Storage\ProjectStore;
+use App\Storage\TicketStore;
+use App\Ticket\TicketEvent;
+use App\Ticket\TicketMachine;
+use App\Ticket\TicketRules;
+use App\Ticket\TicketState;
+
+/**
+ * Decides what Go means now, what the button says, and what pressing it does.
+ */
+final readonly class GoButton
+{
+    public function __construct(
+        private Database $database,
+        private GoStore $store,
+        private ProjectStore $projects,
+        private TicketStore $tickets,
+        private TicketMachine $machine,
+    ) {
+    }
+
+    public function bar(int $projectId): GoBar
+    {
+        $state = $this->store->get($projectId);
+        $rows = $this->projects->tickets($projectId);
+        $epic = self::currentEpic($rows);
+        // While it works, a page that is a moment behind may still pause it. The rest has to match exactly.
+        $token = $state->going ? 'going' : $this->store->version($projectId);
+        if ($state->going) {
+            // If you stop at the epic, it is the one that was current when you said so.
+            $isRunningOut = StopAt::Epic === $state->stopAt && null !== $state->epic;
+
+            return $this->build($state, $token, true, 'Pause', static fn (StopAt $stopAt): string => self::stops($stopAt, self::name($rows, $isRunningOut && StopAt::Epic === $stopAt ? $state->epic : $epic)).' Pause lets the current step finish first.');
+        }
+
+        $undecided = \count(StuckInARow::find($this->tickets->projectHistory($projectId)));
+        $off = match (true) {
+            [] === $rows => ['Choose tickets first', 'Nothing can start until you have chosen tickets.'],
+            $undecided > 0 => [1 === $undecided ? 'Decide on 1 ticket first' : \sprintf('Decide on %d tickets first', $undecided), 'Three tickets in a row got stuck, so everything stopped. Choose what to do with each one below.'],
+            null === $epic => ['All done', 'Every ticket is done or skipped.'],
+            default => null,
+        };
+        if (null !== $off) {
+            return $this->build($state, $token, false, $off[0], static fn (): string => $off[1]);
+        }
+
+        return $this->build(
+            $state,
+            $token,
+            true,
+            static fn (StopAt $stopAt): string => self::button($rows, $epic, $stopAt),
+            static fn (StopAt $stopAt): string => self::stops($stopAt, self::name($rows, $epic)),
+        );
+    }
+
+    /**
+     * Does what the button said on the page that you pressed it on. If things have moved on since, it does nothing.
+     */
+    public function press(int $projectId, string $token, StopAt $stopAt, GoAction $action): bool
+    {
+        return $this->database->transaction(function () use ($projectId, $token, $stopAt, $action): bool {
+            $bar = $this->bar($projectId);
+            if ($bar->token !== $token || !$bar->isOn || $bar->isGoing !== (GoAction::Go !== $action)) {
+                return false;
+            }
+            if (GoAction::Pause === $action) {
+                $this->store->pause($projectId);
+
+                return true;
+            }
+            $rows = $this->projects->tickets($projectId);
+            $ready = self::first($rows, static fn (TicketState $state): bool => TicketState::ReadyForYou === $state);
+            if (GoAction::Go === $action && null !== $ready && null === self::first($rows, static fn (TicketState $state): bool => $state->needsRunner())) {
+                // The button said that it merges this one.
+                $ticket = $this->tickets->get((int) $ready['id']);
+                $step = $this->machine->next($ticket->progress, TicketEvent::YouApproved, new TicketRules(stopAtEachPr: true));
+                $this->tickets->advance($ticket, $step->progress, new Happening(TicketEvent::YouApproved));
+            }
+            $this->store->go($projectId, $stopAt, self::currentEpic($rows));
+
+            return true;
+        });
+    }
+
+    /**
+     * @param string|callable(StopAt): string $button
+     * @param callable(StopAt): string        $sentence
+     */
+    private function build(GoState $state, string $token, bool $isOn, string|callable $button, callable $sentence): GoBar
+    {
+        return new GoBar($state->going, $isOn, $state->stopAt, array_map(
+            static fn (StopAt $stopAt): GoChoice => new GoChoice($stopAt, \is_string($button) ? $button : $button($stopAt), $sentence($stopAt)),
+            StopAt::cases(),
+        ), $token);
+    }
+
+    /**
+     * @param list<array<string, scalar|null>> $rows
+     */
+    private static function button(array $rows, int $epic, StopAt $stopAt): string
+    {
+        $active = self::first($rows, static fn (TicketState $state): bool => $state->needsRunner());
+        if (null !== $active) {
+            return TicketState::Merging->value === $active['state']
+                ? \sprintf('Merge PR #%d', $active['pr_number'])
+                : \sprintf('Carry on with #%d', $active['number']);
+        }
+        $ready = self::first($rows, static fn (TicketState $state): bool => TicketState::ReadyForYou === $state);
+        $next = self::nextTicket($rows, $ready, StopAt::Epic === $stopAt ? $epic : null);
+        if (null !== $ready) {
+            return \sprintf(null === $next ? 'Merge PR #%d' : 'Merge PR #%d, start #%d', $ready['pr_number'], $next['number'] ?? 0);
+        }
+        if (null === $next) {
+            return 'Look again';
+        }
+        $isUntouched = null === self::first(
+            array_values(array_filter($rows, static fn (array $row): bool => (int) $row['epic_number'] === (int) $next['epic_number'])),
+            static fn (TicketState $state): bool => TicketState::Waiting !== $state,
+        );
+
+        return $isUntouched && 0 !== (int) $next['epic_number']
+            ? \sprintf('Start epic %d', array_search((int) $next['epic_number'], self::epics($rows), true) + 1)
+            : \sprintf('Start #%d', $next['number']);
+    }
+
+    private static function stops(StopAt $stopAt, string $epic): string
+    {
+        return match ($stopAt) {
+            StopAt::Pr => 'It stops when the next PR has passed its tests and the AI review. You decide whether to merge it.',
+            StopAt::Epic => \sprintf('It merges each PR once tests and AI review are done, and stops when every PR in %s is merged.', $epic),
+            StopAt::Project => 'It merges every PR in every epic without waiting for you, and stops when the whole project is merged.',
+        };
+    }
+
+    /**
+     * @param list<array<string, scalar|null>> $rows
+     */
+    private static function name(array $rows, ?int $epic): string
+    {
+        $at = array_search($epic, self::epics($rows), true);
+
+        return null === $epic || 0 === $epic || false === $at ? 'this list' : 'epic '.($at + 1);
+    }
+
+    /**
+     * The first epic that is not complete. A stuck ticket never counts as complete.
+     *
+     * @param list<array<string, scalar|null>> $rows
+     */
+    public static function currentEpic(array $rows): ?int
+    {
+        $row = self::first($rows, static fn (TicketState $state): bool => !$state->isOver());
+
+        return null === $row ? null : (int) $row['epic_number'];
+    }
+
+    /**
+     * @param list<array<string, scalar|null>> $rows
+     *
+     * @return list<int>
+     */
+    private static function epics(array $rows): array
+    {
+        return array_values(array_unique(array_map(static fn (array $row): int => (int) $row['epic_number'], $rows)));
+    }
+
+    /**
+     * The ticket that comes next, going by the blockers that GitHub named last time.
+     *
+     * @param list<array<string, scalar|null>> $rows
+     * @param array<string, scalar|null>|null  $merging a ticket that will be done by then
+     *
+     * @return array<string, scalar|null>|null
+     */
+    private static function nextTicket(array $rows, ?array $merging, ?int $epic): ?array
+    {
+        $done = [];
+        foreach ($rows as $row) {
+            if (TicketState::Done->value === $row['state'] || $row['number'] === ($merging['number'] ?? null)) {
+                $done[] = '#'.$row['number'];
+            }
+        }
+        foreach ($rows as $row) {
+            if (TicketState::Waiting->value === $row['state']
+                && (null === $epic || $epic === (int) $row['epic_number'])
+                && [] === array_diff(array_filter((array) json_decode((string) $row['blocked_by'], true), is_string(...)), $done)
+            ) {
+                return $row;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param list<array<string, scalar|null>> $rows
+     * @param callable(TicketState): bool      $matches
+     *
+     * @return array<string, scalar|null>|null
+     */
+    private static function first(array $rows, callable $matches): ?array
+    {
+        return array_find($rows, static fn (array $row): bool => $matches(TicketState::from((string) $row['state'])));
+    }
+}

@@ -243,7 +243,7 @@ final readonly class AgentWork
             OutcomeKind::Failed => new Happening(TicketEvent::AgentFailed, $outcome->message),
             OutcomeKind::UsageLimit => new Happening(TicketEvent::AgentStayedLimited, $outcome->message),
             OutcomeKind::Refused => throw new CannotContinue('T3 turned the job down: '.$outcome->message),
-            OutcomeKind::Unknown => throw new CannotContinue('The app lost contact with T3. The agent may still be working, and the app will look for it when you run it again. '.$outcome->message),
+            OutcomeKind::Unknown => throw new LostContact('The app lost contact with T3. The agent may still be working, and the app will look for it when you run it again. '.$outcome->message),
         };
     }
 

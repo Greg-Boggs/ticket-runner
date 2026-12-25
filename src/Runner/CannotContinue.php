@@ -7,6 +7,6 @@ namespace App\Runner;
 /**
  * Work stopped for a reason outside the ticket, such as T3 not running. The ticket stays where it was.
  */
-final class CannotContinue extends \RuntimeException
+class CannotContinue extends \RuntimeException
 {
 }

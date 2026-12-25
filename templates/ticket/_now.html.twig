@@ -1,13 +1,14 @@
 {% macro time(at, zone, format = 'M j, H:i') %}<time datetime="{{ at|date('c', 'UTC') }}">{{ at|date(format, zone) }}</time>{% endmacro %}
 {% import _self as show %}
 {% set github = 'https://github.com/' ~ ticket.repository.name %}
+<div data-part="ticket">
 <h1>#{{ ticket.number }} {{ ticket.title }}</h1>
 <p class="state{{ reason ? ' stuck' }}" data-say="#{{ ticket.number }} is {{ state }}">{{ state|capitalize }}{{ reason ? ': ' ~ reason }}</p>
 {% if reason and history and history[0].detail %}<p class="text">{{ history[0].detail }}</p>{% endif %}
 {% if reason %}
     {{ include('ticket/_decide.html.twig', {project: ticket.projectId, number: ticket.number, rows: 4}) }}
 {% endif %}
-{% if idle %}<p class="notice">The runner is stopped, so nothing is happening. To carry on, run <code>ticket:run {{ ticket.projectId }} {{ ticket.number }}</code>.</p>{% endif %}
+{% if idle %}<p class="notice">Nothing is happening now, because the queue is stopped. You can start it on the page with <a href="{{ path('project', {project: ticket.projectId}) }}">all tickets</a>.</p>{% endif %}
 <ul class="links">
     <li><a href="{{ path('project', {project: ticket.projectId}) }}">All tickets</a></li>
     <li><a href="{{ github }}/issues/{{ ticket.number }}">Issue #{{ ticket.number }}</a></li>
@@ -65,3 +66,4 @@
 {% else %}
     <p class="dim">Nothing has happened yet.</p>
 {% endif %}
+</div>

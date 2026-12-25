@@ -6,10 +6,14 @@ namespace App\Controller;
 
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
+use App\Go\GoAction;
+use App\Go\GoButton;
+use App\Go\StopAt;
 use App\LocalTimeZone;
 use App\Project\InvalidProject;
 use App\Project\NewProject;
 use App\Project\Project;
+use App\Storage\GoStore;
 use App\Storage\ProjectStore;
 use App\View\QueueView;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -28,6 +32,8 @@ final class ProjectController extends AbstractController
         private readonly ProjectStore $projects,
         private readonly GitHub $gitHub,
         private readonly QueueView $queue,
+        private readonly GoButton $go,
+        private readonly GoStore $goStore,
     ) {
     }
 
@@ -64,9 +70,9 @@ final class ProjectController extends AbstractController
     }
 
     #[Route('/{project<\d+>}', name: '', methods: ['GET'])]
-    public function page(int $project): Response
+    public function page(int $project, Request $request): Response
     {
-        return $this->render('project/page.html.twig', $this->data($project));
+        return $this->render('project/page.html.twig', $this->data($project) + ['moved' => $request->query->getBoolean('moved')]);
     }
 
     /**
@@ -76,6 +82,23 @@ final class ProjectController extends AbstractController
     public function now(int $project): Response
     {
         return $this->render('project/_now.html.twig', $this->data($project));
+    }
+
+    /**
+     * A press on an out-of-date page changes nothing. Either way the page then shows where things are.
+     */
+    #[Route('/{project<\d+>}/go', name: '_go', methods: ['POST'])]
+    public function go(int $project, Request $request): Response
+    {
+        $this->project($project);
+        $stopAt = StopAt::tryFrom($request->request->getString('until'));
+        $action = GoAction::tryFrom($request->request->getString('action'));
+        if (null === $stopAt || null === $action) {
+            throw new BadRequestHttpException();
+        }
+        $done = $this->go->press($project, $request->request->getString('token'), $stopAt, $action);
+
+        return $this->redirectToRoute('project', ['project' => $project] + ($done ? [] : ['moved' => 1]), Response::HTTP_SEE_OTHER);
     }
 
     #[Route('/{project<\d+>}/tickets', name: '_choose', methods: ['GET', 'POST'])]
@@ -126,7 +149,7 @@ final class ProjectController extends AbstractController
      */
     private function data(int $project): array
     {
-        return ['project' => $this->project($project), 'queue' => $this->queue->of($project), 'zone' => LocalTimeZone::get()];
+        return ['project' => $this->project($project), 'queue' => $this->queue->of($project), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'zone' => LocalTimeZone::get()];
     }
 
     /**

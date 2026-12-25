@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Tests\Command;
 
+use App\Go\StopAt;
 use App\Runner\AgentStep;
 use App\Runner\Happening;
 use App\Runner\StepSetting;
 use App\Storage\Database;
 use App\Storage\DataFolder;
+use App\Storage\GoStore;
 use App\Storage\JobStore;
 use App\Storage\ProjectStore;
 use App\Storage\StepSettingStore;
@@ -192,6 +194,69 @@ final class QueueRunCommandTest extends KernelTestCase
         $this->ticket(5);
         $this->database->run("UPDATE ticket SET state = 'done'");
         self::assertStringContainsString('Every chosen ticket is done.', $this->queue(Command::SUCCESS));
+    }
+
+    public function testTheRunnerStopsAtTheEndOfTheEpic(): void
+    {
+        foreach ([1 => 10, 2 => 10, 3 => 20] as $number => $epic) {
+            $this->ticket($number, $epic);
+        }
+        $this->database->run("UPDATE ticket SET state = 'done' WHERE number < 3");
+        $go = new GoStore($this->database);
+        $go->go($this->project, StopAt::Epic, 10);
+        $this->work();
+        self::assertFalse($go->get($this->project)->going);
+        self::assertSame([], $go->get($this->project)->problems);
+        self::assertSame([['state' => 'waiting']], $this->database->select('SELECT state FROM ticket WHERE number = 3'));
+
+        // A ticket in the epic that waits for one outside it is a reason to stop, and not to start the next epic.
+        $this->database->run("UPDATE ticket SET state = 'waiting' WHERE number = 2");
+        $this->fake('gh', self::issue(2, [3]));
+        $go->go($this->project, StopAt::Epic, 10);
+        $this->work();
+        self::assertSame(['#2 is blocked by #3.'], $go->get($this->project)->problems);
+    }
+
+    public function testPauseLetsTheStepFinishAndStartsNothingAfterIt(): void
+    {
+        $this->ticket(5);
+        $this->database->run("UPDATE ticket SET state = 'building' WHERE number = 5");
+        $pr = ['number' => 50, 'state' => 'OPEN', 'headRefOid' => str_repeat('a', 40), 'url' => 'https://pr', 'mergeable' => 'MERGEABLE', 'isCrossRepository' => false];
+        $this->shell('git -C server branch ticket/5');
+        // You press Pause while the step asks GitHub for the PR.
+        $pause = \sprintf('php -r %s', escapeshellarg(\sprintf('(new PDO("sqlite:%s"))->exec("UPDATE project SET going = 0, go_change = go_change + 1");', $this->folder.'/data/ticket-runner.sqlite')));
+        $this->fake('gh', ['run' => $pause, 'out' => [$pr]]);
+        $go = new GoStore($this->database);
+        $go->go($this->project, StopAt::Project, 0);
+
+        $this->work();
+
+        self::assertSame([['state' => 'testing', 'pr_number' => 50]], $this->database->select('SELECT state, pr_number FROM ticket'));
+        self::assertSame([false, false], [$go->get($this->project)->going, $go->get($this->project)->busy]);
+    }
+
+    public function testTheRunnerWaitsOutAnOutageAndThenSaysWhatIsWrong(): void
+    {
+        $this->ticket(5);
+        $go = new GoStore($this->database);
+        $go->go($this->project, StopAt::Pr, 0);
+        $down = ['exit' => 1, 'err' => 'HTTP 502'];
+        $this->fake('gh', $down, $down, self::issue(5, [9]));
+        $this->work();
+        self::assertSame(['#5 is blocked by #9 (not chosen for this project).'], $go->get($this->project)->problems);
+
+        $go->go($this->project, StopAt::Pr, 0);
+        $this->fake('gh', ...array_fill(0, 10, $down));
+        $this->work();
+        self::assertSame(['HTTP 502'], $go->get($this->project)->problems);
+        self::assertFalse($go->get($this->project)->going);
+    }
+
+    private function work(): void
+    {
+        self::ensureKernelShutdown();
+        $command = new CommandTester((new Application(self::bootKernel()))->find('work'));
+        self::assertSame(Command::SUCCESS, $command->execute(['--once' => true]), $command->getDisplay());
     }
 
     private function ticket(int $number, ?int $epic = null): int

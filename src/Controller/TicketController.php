@@ -12,6 +12,7 @@ use App\Runner\RunnerLock;
 use App\Runner\StuckTickets;
 use App\Runner\Ticket;
 use App\Storage\FindingStore;
+use App\Storage\GoStore;
 use App\Storage\JobStore;
 use App\Storage\ProjectStore;
 use App\Storage\TicketStore;
@@ -36,6 +37,7 @@ final class TicketController extends AbstractController
         private readonly JobStore $jobs,
         private readonly FindingStore $findings,
         private readonly RunnerLock $lock,
+        private readonly GoStore $go,
     ) {
     }
 
@@ -100,6 +102,8 @@ final class TicketController extends AbstractController
             } catch (CannotContinue|GitHubException|T3Exception $e) {
                 return $this->problem($ticket, 'Nothing has changed', $e->getMessage());
             }
+            // What the queue said about the stuck ticket is out of date now.
+            $this->go->clearProblems($project);
             try {
                 $stuck->label($project);
             } catch (GitHubException $e) {
@@ -135,7 +139,7 @@ final class TicketController extends AbstractController
             'ticket' => $ticket,
             'state' => JobView::words($ticket->progress->state->value),
             'reason' => null === $ticket->progress->stuckReason ? null : JobView::words($ticket->progress->stuckReason->value),
-            'idle' => $ticket->progress->state->needsRunner() && !$this->lock->isHeld(),
+            'idle' => $ticket->progress->state->needsRunner() && !($this->lock->isHeld() && $this->go->get($ticket->projectId)->busy),
             'jobs' => array_reverse(array_map(JobView::from(...), $this->jobs->forTicket($ticket->id))),
             'findings' => $this->findings->forTicket($ticket->id),
             'history' => array_reverse($this->tickets->history($ticket->id)),

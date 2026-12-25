@@ -10,6 +10,7 @@ use App\Runner\RunnerLock;
 use App\Storage\Database;
 use App\Storage\DataFolder;
 use App\Storage\FindingStore;
+use App\Storage\GoStore;
 use App\Storage\JobStore;
 use App\Storage\ProjectStore;
 use App\Storage\TicketStore;
@@ -101,11 +102,12 @@ final class TicketControllerTest extends WebTestCase
         $this->advance(TicketEvent::Started, TicketState::Building);
         (new JobStore($this->database, $this->clock))->start($this->ticket, 'build', 1, 'Do it.', 'codex', 'some-model', null);
         $this->client->request('GET', '/projects/1/tickets/289/now');
-        self::assertSelectorTextContains('.notice', 'ticket:run 1 289');
+        self::assertSelectorTextContains('.notice', 'the queue is stopped');
         self::assertSelectorTextContains('.job', 'Not finished');
 
         $lock = new RunnerLock(new DataFolder($this->folder.'/data'));
         $lock->acquire();
+        new GoStore($this->database)->busy(1, true);
         $this->client->request('GET', '/projects/1/tickets/289/now');
         self::assertSelectorNotExists('.notice');
         self::assertSelectorTextContains('.job', 'Working');

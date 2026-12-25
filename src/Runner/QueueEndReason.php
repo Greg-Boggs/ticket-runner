@@ -9,6 +9,12 @@ enum QueueEndReason: string
     /** Every ticket is done or skipped. */
     case Finished = 'finished';
 
+    /** Every ticket in the epic is done or skipped. */
+    case EpicComplete = 'epic_complete';
+
+    /** You pressed Pause. */
+    case Paused = 'paused';
+
     /** A PR waits for you to look at it. */
     case ReadyForYou = 'ready_for_you';
 
