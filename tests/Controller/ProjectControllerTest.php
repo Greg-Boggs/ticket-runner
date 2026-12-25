@@ -122,7 +122,7 @@ final class ProjectControllerTest extends WebTestCase
         self::assertResponseIsSuccessful();
         $this->client->submitForm('Save plan', ['plan' => "  \n"]);
         self::assertResponseStatusCodeSame(422);
-        self::assertSelectorTextContains('.problem', 'Paste a plan or pick a file.');
+        self::assertSelectorTextContains('#plan-problem', 'Choose a file or paste a plan.');
 
         $plan = "\n# Shop\r\n\r\n</textarea><script>alert(1)</script>";
         $this->client->request('POST', '/projects/1/plan', ['plan' => $plan]);
@@ -140,6 +140,46 @@ final class ProjectControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
         $this->projects->savePlan(1, 'Something else.');
         self::assertNotSame($version, new GoStore($this->database)->version(1), 'An old page must not start with a plan that it did not show.');
+    }
+
+    public function testAPlanFromTheRepository(): void
+    {
+        $shop = $this->folder.'/shop';
+        mkdir($shop.'/docs');
+        file_put_contents($this->folder.'/secret.md', 'secret');
+        file_put_contents($shop.'/.gitignore', "ignored.md\n");
+        file_put_contents($shop.'/ignored.md', 'ignored');
+        file_put_contents($shop.'/code.php', 'code');
+        file_put_contents($shop.'/gone.md', 'gone');
+        file_put_contents($shop.'/README.MD', 'Read me');
+        file_put_contents($shop.'/docs/The plan & more.md', "\u{FEFF}\n# Shop\r\n</textarea>");
+        file_put_contents($shop.'/image.txt', "\0");
+        file_put_contents($shop.'/long.txt', str_repeat('é', 2_000_001));
+        symlink($this->folder.'/secret.md', $shop.'/link.md');
+        new Process(['git', 'add', '.'], $shop)->mustRun();
+        unlink($shop.'/gone.md');
+        file_put_contents($shop.'/new.md', 'Not in Git yet');
+        $this->projects->add('Shop', 'example/shop', $shop, 'home');
+        $this->projects->savePlan(1, 'Saved');
+
+        $page = $this->client->request('GET', '/projects/1/plan');
+        self::assertSame(['', 'docs/The plan & more.md', 'image.txt', 'long.txt', 'new.md', 'README.MD'], $page->filter('#file option')->each(static fn (Crawler $option): string => (string) $option->attr('value')));
+        self::assertSelectorTextSame('#file option[selected]', 'docs/The plan & more.md');
+        self::assertSelectorTextSame('#plan', 'Saved');
+
+        $page = $this->client->submitForm('Use this file', [], 'GET');
+        self::assertSame("\n# Shop\n</textarea>", $page->filter('#plan')->text(normalizeWhitespace: false));
+        self::assertSelectorTextContains('#plan-said', 'Nothing is saved yet.');
+        self::assertSame('Saved', $this->projects->plan(1));
+        $this->client->submitForm('Save plan');
+        self::assertSame("\n# Shop\n</textarea>", $this->projects->plan(1));
+
+        $this->projects->savePlan(1, 'Saved');
+        foreach (['../secret.md' => 'is not there', $this->folder.'/secret.md' => 'is not there', 'link.md' => 'is not there', 'ignored.md' => 'is not there', 'code.php' => 'is not there', 'gone.md' => 'is not there', 'image.txt' => 'not a text file', 'long.txt' => 'too long'] as $file => $message) {
+            $this->client->request('GET', '/projects/1/plan', ['file' => $file]);
+            self::assertSelectorTextContains('#file-problem', $message, $file);
+            self::assertSelectorTextSame('#plan', 'Saved', $file);
+        }
     }
 
     public function testANewProjectStartsWithTheLastSetup(): void

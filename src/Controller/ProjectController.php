@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Git\GitException;
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
 use App\Go\GoAction;
@@ -13,6 +14,7 @@ use App\LocalTimeZone;
 use App\Project\CannotMove;
 use App\Project\InvalidProject;
 use App\Project\NewProject;
+use App\Project\PlanFiles;
 use App\Project\Project;
 use App\Project\Reorder;
 use App\Setup\Doctor;
@@ -144,16 +146,41 @@ final class ProjectController extends AbstractController
         return $this->redirectToRoute('project', ['project' => $project], Response::HTTP_SEE_OTHER);
     }
 
+    /**
+     * With a file in the address, the box has the text of that file. It is not saved until you send the form.
+     */
     #[Route('/{project<\d+>}/plan', name: '_plan', methods: ['GET', 'POST'])]
-    public function plan(int $project, Request $request): Response
+    public function plan(int $project, Request $request, PlanFiles $planFiles): Response
     {
         $found = $this->project($project);
         $plan = $this->projects->plan($project) ?? '';
         $problem = null;
+        $files = [];
+        $file = $request->query->getString('file');
+        $loaded = false;
+        $fileProblem = null;
+        try {
+            $files = $planFiles->all($found);
+            if ('' !== $file && !$request->isMethod('POST')) {
+                $text = $planFiles->read($found, $file);
+                $fileProblem = match (true) {
+                    null === $text => \sprintf('%s is not there any more, or it is not a text file.', $file),
+                    '' === trim($text) => \sprintf('%s is empty.', $file),
+                    mb_strlen($text) > self::MAX_PLAN => \sprintf('%s is too long. A plan can have %s characters at most.', $file, number_format(self::MAX_PLAN)),
+                    default => null,
+                };
+                if (null !== $text && null === $fileProblem) {
+                    $plan = $text;
+                    $loaded = true;
+                }
+            }
+        } catch (GitException $e) {
+            $fileProblem = 'The files of this project could not be listed. '.$e->getMessage();
+        }
         if ($request->isMethod('POST')) {
             $plan = str_replace("\r\n", "\n", $request->request->getString('plan'));
             $problem = match (true) {
-                '' === trim($plan) => 'Paste a plan or pick a file.',
+                '' === trim($plan) => 'Choose a file or paste a plan.',
                 mb_strlen($plan) > self::MAX_PLAN => \sprintf('This is too long. It can have %s characters at most.', number_format(self::MAX_PLAN)),
                 default => null,
             };
@@ -169,6 +196,10 @@ final class ProjectController extends AbstractController
             'plan' => $plan,
             'problem' => $problem,
             'max' => self::MAX_PLAN,
+            'files' => $files,
+            'file' => '' === $file ? $planFiles->likely($files) : $file,
+            'loaded' => $loaded,
+            'file_problem' => $fileProblem,
             'has_docs' => 'docs' === ($this->projects->tickets($project)[0]['kind'] ?? null),
             'has_tickets' => [] !== $this->projects->tickets($project),
         ], new Response(status: null === $problem ? 200 : 422));
