@@ -46,6 +46,7 @@
     {% endif %}
     {% if not review.skipped and not undone and not findings %}<p>Nothing was skipped or left undone, and every review finding was fixed.</p>{% endif %}
 {% endmacro %}
+{{ include('_ready.html.twig') }}
 {{ include('project/_go.html.twig') }}
 {% if review is null %}
     <div data-part="review" data-say="Nothing to review yet">

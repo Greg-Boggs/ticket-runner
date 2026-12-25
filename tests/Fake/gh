@@ -17,8 +17,18 @@ if (['auth', 'token'] === array_slice($arguments, 0, 2)) {
     exit(0);
 }
 
+if (['--version'] === $arguments) {
+    echo 'gh version '.(getenv('FAKE_GH_VERSION') ?: '2.108.0')." (2026-12-16)\n";
+    exit(0);
+}
+
 $script = (string) getenv('FAKE_GH');
-$replies = json_decode((string) file_get_contents($script), true, flags: \JSON_THROW_ON_ERROR);
+$replies = is_file($script) ? json_decode((string) file_get_contents($script), true, flags: \JSON_THROW_ON_ERROR) : [];
+// The app asks this from time to time, so a test only has to answer it if it matters there.
+if (['auth', 'status'] === array_slice($arguments, 0, 2) && !isset($replies[0]['out']['hosts'])) {
+    echo json_encode(['hosts' => ['github.com' => array_map(static fn (string $login): array => ['login' => $login, 'state' => 'success', 'active' => false], ['home', 'work', 'someone'])]]);
+    exit(0);
+}
 $reply = array_shift($replies) ?? throw new LogicException('The test did not expect another call to gh.');
 file_put_contents($script, json_encode($replies));
 file_put_contents($script.'.calls', json_encode([

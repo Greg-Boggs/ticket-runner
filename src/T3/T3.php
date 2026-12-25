@@ -7,6 +7,7 @@ namespace App\T3;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Process\Exception\ExceptionInterface as ProcessException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
+use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
 /**
@@ -16,6 +17,9 @@ use Symfony\Component\Process\Process;
  */
 final readonly class T3
 {
+    /** The versions this app was tried with. The replies in the tests are copied from them. */
+    public const array TESTED = ['0.1.17'];
+
     private const int SHORT_CALL_SECONDS = 60;
 
     /** How many questions about models to ask at the same time. */
@@ -111,6 +115,51 @@ final readonly class T3
             $this->read(['list', '--project', $folder]);
         } catch (T3Exception $e) {
             return str_contains($e->getMessage(), 'No T3 Code project matches') ? false : throw $e;
+        }
+
+        return true;
+    }
+
+    /**
+     * T3's own number for a project. The app can only see it on a thread, so a project without threads has none here.
+     */
+    public function projectId(string $folder): ?string
+    {
+        $first = $this->read(['list', '--project', $folder])[0] ?? null;
+
+        return \is_array($first) ? self::text($first, 'projectId') : null;
+    }
+
+    /**
+     * Null means that there is no such command.
+     */
+    public function version(): ?string
+    {
+        $process = new Process([$this->command, '--version'], timeout: self::SHORT_CALL_SECONDS);
+        try {
+            $process->run();
+        } catch (ProcessException $e) {
+            throw new T3Exception($e->getMessage(), previous: $e);
+        }
+        if (127 === $process->getExitCode() && !is_file($this->command) && null === new ExecutableFinder()->find($this->command)) {
+            return null;
+        }
+        if (!$process->isSuccessful() || 1 !== preg_match('/\d+\.\d+\.\d+\S*/', $process->getOutput(), $version)) {
+            throw new T3Exception(trim($process->getErrorOutput()) ?: 'The t3 command does not say its version.');
+        }
+
+        return $version[0];
+    }
+
+    /**
+     * Whether a T3 server can be asked. It does not matter which project it is asked about.
+     */
+    public function isRunning(): bool
+    {
+        try {
+            $this->hasProject('/');
+        } catch (T3Exception $e) {
+            return str_contains($e->getMessage(), 'No running T3 Code server') ? false : throw $e;
         }
 
         return true;

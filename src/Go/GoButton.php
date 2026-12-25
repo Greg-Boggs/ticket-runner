@@ -12,6 +12,7 @@ use App\Storage\Database;
 use App\Storage\GoStore;
 use App\Storage\NoteStore;
 use App\Storage\ProjectStore;
+use App\Storage\ReadyStore;
 use App\Storage\ReviewStore;
 use App\Storage\StepSettingStore;
 use App\Storage\TicketStore;
@@ -51,6 +52,7 @@ final readonly class GoButton
         private StepSettingStore $settings,
         private ReviewStore $reviews,
         private NoteStore $notes,
+        private ReadyStore $ready,
     ) {
     }
 
@@ -80,7 +82,7 @@ final readonly class GoButton
             [] === $rows && [] === $notes && null === $this->projects->plan($projectId) => ['Add a plan first', 'Add a plan, or choose tickets that are already on GitHub.'],
             $undecided > 0 => [1 === $undecided ? 'Decide on 1 ticket first' : \sprintf('Decide on %d tickets first', $undecided), 'Three tickets in a row got stuck, so everything stopped. Choose what to do with each one below.'],
             $isOver && $this->hasReport($projectId, $state) => ['All done', 'Every ticket is done or skipped.'],
-            default => $this->withoutAgents($projectId),
+            default => $this->notReady($projectId) ?? $this->withoutAgents($projectId),
         };
         if (null !== $off) {
             return $this->build($state, $token, false, $off[0], static fn (): string => $off[1]);
@@ -137,6 +139,20 @@ final readonly class GoButton
             self::isAfterDocs($rows) && (\in_array(NoteStore::EPIC, $kinds, true) || !$this->projects->isSplit($projectId)) => self::MAKES_EPICS,
             \in_array(NoteStore::PLANNED, $kinds, true) || null !== $this->projects->epicWithoutTickets($projectId) => self::MAKES_TICKETS,
             default => '',
+        };
+    }
+
+    /**
+     * @return array{string, string}|null
+     */
+    private function notReady(int $projectId): ?array
+    {
+        $problems = \count($this->ready->last()?->for((string) $this->projects->find($projectId)?->repository->account)->problems ?? []);
+
+        return match ($problems) {
+            0 => null,
+            1 => ['Fix 1 problem first', 'Something that agents need does not work. See the top of the page. Go comes back within some seconds after you fix it.'],
+            default => [\sprintf('Fix %d problems first', $problems), 'Some things that agents need do not work. See the top of the page. Go comes back within some seconds after you fix them.'],
         };
     }
 

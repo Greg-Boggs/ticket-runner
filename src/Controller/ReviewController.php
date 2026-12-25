@@ -6,8 +6,10 @@ namespace App\Controller;
 
 use App\Go\GoButton;
 use App\LocalTimeZone;
+use App\Setup\Doctor;
 use App\Storage\GoStore;
 use App\Storage\ProjectStore;
+use App\Storage\ReadyStore;
 use App\View\ReviewView;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -25,6 +27,8 @@ final class ReviewController extends AbstractController
         private readonly ReviewView $review,
         private readonly GoButton $go,
         private readonly GoStore $goStore,
+        private readonly Doctor $doctor,
+        private readonly ReadyStore $ready,
     ) {
     }
 
@@ -40,6 +44,8 @@ final class ReviewController extends AbstractController
     #[Route('/now', name: '_now', methods: ['GET'])]
     public function now(int $project): Response
     {
+        $this->doctor->look();
+
         return $this->render('review/_now.html.twig', $this->data($project));
     }
 
@@ -50,6 +56,6 @@ final class ReviewController extends AbstractController
     {
         $found = $this->projects->find($project) ?? throw $this->createNotFoundException();
 
-        return ['project' => $found, 'review' => $this->review->of($found), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'zone' => LocalTimeZone::get()];
+        return ['project' => $found, 'ready' => $this->ready->last()?->for($found->repository->account), 'review' => $this->review->of($found), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'zone' => LocalTimeZone::get()];
     }
 }
