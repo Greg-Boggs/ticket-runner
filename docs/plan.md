@@ -1,6 +1,6 @@
 # Ticket Runner plan
 
-Status: draft, 2026-12-24. No app code exists yet, but the risky parts have been [tested](stage-1-findings.md). "Ticket Runner" is a working name. The clickable wireframe is [wireframe.html](wireframe.html).
+Status: draft, 2026-12-24. The risky parts have been [tested](stage-1-findings.md), and the app is being built. "Ticket Runner" is a working name. The clickable wireframe is [wireframe.html](wireframe.html).
 
 ## What it is
 
