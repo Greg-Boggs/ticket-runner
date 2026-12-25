@@ -177,6 +177,20 @@ final class GitHubTest extends TestCase
         );
     }
 
+    public function testAReviewIsPostedOnce(): void
+    {
+        $this->script(['out' => [[['body' => 'Something else']], [['body' => null]]]], []);
+        $this->github()->postReview(self::repository(), 4, str_repeat('a', 40), 'review of #1', 'Ask @someone, or a@b.');
+
+        $post = $this->calls()[1];
+        self::assertSame(['api', '--method', 'POST', 'repos/example/shop/pulls/4/reviews', '-f', 'event=COMMENT', '-f', 'commit_id='.str_repeat('a', 40), '-F', 'body=@-'], $post['arguments']);
+        self::assertSame("Ask @\u{200B}someone, or a@\u{200B}b.\n\n<!-- ticket-runner: review of #1 -->", $post['input']);
+
+        // The fake fails on a second call, which would be the post.
+        $this->script(['out' => [[['body' => $post['input']]]]]);
+        $this->github()->postReview(self::repository(), 4, str_repeat('a', 40), 'review of #1', 'Again');
+    }
+
     public function testAMergeNeedsAFullCommit(): void
     {
         $this->expectException(\InvalidArgumentException::class);

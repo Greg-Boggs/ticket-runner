@@ -114,6 +114,10 @@ Not covered: merge conflicts, a review with no findings, and an agent that disag
 
 `gh` refuses to print a test log that contains colour codes unless it gets `--allow-escape-sequences`. The stage 1 script did not check for this, so the agent that fixed the failing test probably worked without the log.
 
+For some seconds after a push, GitHub's API can still name the old commit as the head of the PR. In one run the app reviewed the old code and posted the review on the new commit. The app now asks the Git server which commit a branch is at.
+
+An agent's worktree does not follow the branch. After someone else pushed, the building agent turned down a correct finding, because the bug was not in its own older copy. Every message to that thread now names the commit to work from.
+
 `gh` already covers the GitHub side: `issue create --parent --blocked-by`, `issue view --json subIssues,blockedBy`, and `pr merge --match-head-commit`. The first and last have been used for real, and the parent and blocker fields were read back correctly.
 
 ## Still to prove

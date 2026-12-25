@@ -18,6 +18,10 @@ file_put_contents($script.'.calls', json_encode([
     'schema' => false === $schemaAt ? null : json_decode((string) file_get_contents($argv[$schemaAt + 1]), true),
 ])."\n", \FILE_APPEND);
 
+if (isset($reply['run'])) {
+    exec($reply['run'], $output, $failed);
+    0 === $failed || throw new RuntimeException('The command in the reply failed.');
+}
 if (isset($reply['sleep'])) {
     sleep($reply['sleep']);
 }

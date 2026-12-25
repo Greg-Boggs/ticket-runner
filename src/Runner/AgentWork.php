@@ -38,14 +38,20 @@ final readonly class AgentWork
     }
 
     /**
-     * Carries on in the thread that built the ticket.
+     * Carries on in the thread that built the ticket, from the given commit of its branch.
      *
      * @param array<string, mixed> $schema
      */
-    public function carryOn(Ticket $ticket, AgentStep $step, int $attempt, string $prompt, array $schema): Outcome
+    public function carryOn(Ticket $ticket, AgentStep $step, int $attempt, string $commit, string $prompt, array $schema): Outcome
     {
         $thread = $ticket->buildThread ?? throw new CannotContinue(\sprintf('The app does not know which thread built #%d.', $ticket->number));
         $setting = $this->setting($ticket, $step);
+        // Someone else may have pushed. The agent would then look at its own old copy, and say that a real problem is not there.
+        $prompt = <<<PROMPT
+            The branch {$ticket->branch()} is now at commit {$commit}. If your worktree is not at that commit, someone else pushed. Fetch the branch and move to it before you do anything else.
+
+            {$prompt}
+            PROMPT;
         // The thread keeps the model of its last job, so set it every time.
         $this->t3->configure($thread, $setting->agent);
         $job = $this->open($ticket, $step, $attempt, $prompt, $setting);

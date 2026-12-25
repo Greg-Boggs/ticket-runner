@@ -34,6 +34,7 @@ final class TicketMachineTest extends TestCase
         yield 'review is empty' => [State::Reviewing, false, Event::ReviewFoundNothing, false, State::Merging, Action::Merge];
         yield 'review is empty, stopping at PRs' => [State::Reviewing, false, Event::ReviewFoundNothing, true, State::ReadyForYou, Action::StopForYou];
         yield 'review has findings' => [State::Reviewing, false, Event::ReviewFoundProblems, false, State::FixingReview, Action::SendFindings];
+        yield 'pushed to before the review' => [State::Reviewing, false, Event::HeadMoved, false, State::Testing, Action::WaitForTests];
         yield 'fixing review' => [State::FixingReview, true, Event::FindingsAnswered, false, State::Testing, Action::WaitForTests];
         yield 'you approve' => [State::ReadyForYou, true, Event::YouApproved, true, State::Merging, Action::Merge];
         yield 'you send notes' => [State::ReadyForYou, true, Event::YouSentNotes, true, State::FixingReview, Action::SendFindings];

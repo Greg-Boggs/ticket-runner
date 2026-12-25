@@ -10,8 +10,11 @@ use App\Runner\AgentStep;
 use App\Runner\AgentWork;
 use App\Runner\BuildStep;
 use App\Runner\CannotContinue;
+use App\Runner\Finding;
+use App\Runner\FixReviewStep;
 use App\Runner\FixTestsStep;
 use App\Runner\PullRequests;
+use App\Runner\ReviewStep;
 use App\Runner\RunnerLock;
 use App\Runner\StepSetting;
 use App\Runner\TestStep;
@@ -19,6 +22,7 @@ use App\Runner\Ticket;
 use App\Runner\TicketRunner;
 use App\Storage\Database;
 use App\Storage\DataFolder;
+use App\Storage\FindingStore;
 use App\Storage\JobStore;
 use App\Storage\ProjectStore;
 use App\Storage\StepSettingStore;
@@ -35,10 +39,6 @@ use Symfony\Component\Process\Process;
 
 final class TicketRunnerTest extends TestCase
 {
-    private const string COMMIT = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-
-    private const string FIXED = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
-
     private string $folder;
     private string $latest;
     private Database $database;
@@ -59,6 +59,7 @@ final class TicketRunnerTest extends TestCase
         $this->shell('git init -q -b main server && cd server && git config user.email a@example.com && git config user.name A && git commit -q --allow-empty -m one');
         $this->shell('git clone -q server shop && cd server && git commit -q --allow-empty -m two');
         $this->latest = trim($this->shell('git -C server rev-parse main'));
+        $this->shell('cd server && git checkout -q -b ticket/289 && git commit -q --allow-empty -m built');
 
         $this->clock = new MockClock('2027-01-01');
         $this->database = new Database(new DataFolder($this->folder.'/data'), __DIR__.'/../../migrations');
@@ -82,7 +83,7 @@ final class TicketRunnerTest extends TestCase
         self::assertSame(['building', 'testing', 'reviewing'], $states);
         self::assertSame(351, $ticket->prNumber);
         self::assertSame('mcp:1', $ticket->buildThread);
-        self::assertSame(self::COMMIT, $ticket->testedCommit);
+        self::assertSame($this->head(), $ticket->testedCommit);
 
         $call = $this->calls('t3')[0];
         self::assertIsArray($call['arguments']);
@@ -139,7 +140,7 @@ final class TicketRunnerTest extends TestCase
 
         $ticket = $this->work();
         self::assertSame(TicketState::Reviewing, $ticket->progress->state);
-        self::assertSame(self::COMMIT, $ticket->testedCommit);
+        self::assertSame($this->head(), $ticket->testedCommit);
     }
 
     public function testAShortGitHubOutageIsWaitedOut(): void
@@ -158,16 +159,17 @@ final class TicketRunnerTest extends TestCase
             self::prs(self::pr()), ...self::checks('failure'),
             ...[self::prs(self::pr())], ...self::checks('failure'),
             ...[['out' => "2027-01-01T00:00:00.123Z It broke here.\n2027-01-01T00:00:01.123Z ##[error]exit 1\n2027-01-01T00:00:02.123Z Cleaning up"]],
-            // The push shows up a moment later.
-            ...[self::prs(self::pr()), self::prs(self::pr(self::FIXED)), self::prs(self::pr(self::FIXED))], ...self::checks('success'),
+            ...[self::prs(self::pr())], ...self::checks('success'),
         );
-        $this->t3(['out' => ['ok' => true]], self::built(['outcome' => 'fixed', 'reason' => 'A typo.']));
+        $this->t3(['out' => ['ok' => true]], $this->pushes(self::built(['outcome' => 'fixed', 'reason' => 'A typo.'])));
+        $before = $this->head();
 
         $states = [];
         $ticket = $this->work($states);
 
         self::assertSame(['fixing_tests', 'testing', 'reviewing'], $states);
-        self::assertSame(self::FIXED, $ticket->testedCommit);
+        self::assertNotSame($before, $this->head());
+        self::assertSame($this->head(), $ticket->testedCommit);
         self::assertSame(1, $ticket->progress->testFixes);
         [$configure, $send] = $this->calls('t3');
         self::assertSame(['thread', 'configure', 'mcp:1', '--provider', 'claudeAgent', '--model', 'fixer', '--json'], $configure['arguments']);
@@ -182,16 +184,13 @@ final class TicketRunnerTest extends TestCase
     {
         $this->testing();
         $replies = [];
-        $commits = [self::COMMIT, str_repeat('1', 40), str_repeat('2', 40), str_repeat('3', 40)];
-        foreach ($commits as $i => $commit) {
-            array_push($replies, self::prs(self::pr($commit)), ...self::checks('failure'));
-            if (isset($commits[$i + 1])) {
-                array_push($replies, self::prs(self::pr($commit)), ...self::checks('failure'));
-                array_push($replies, ['out' => 'log'], self::prs(self::pr($commits[$i + 1])));
-            }
+        for ($i = 0; $i < 3; ++$i) {
+            array_push($replies, self::prs(self::pr()), ...self::checks('failure'));
+            array_push($replies, self::prs(self::pr()), ...self::checks('failure'));
+            $replies[] = ['out' => 'log'];
         }
-        $this->gh(...$replies);
-        $fix = [['out' => ['ok' => true]], self::built(['outcome' => 'fixed', 'reason' => 'Now it works.'])];
+        $this->gh(...$replies, ...[self::prs(self::pr())], ...self::checks('failure'));
+        $fix = [['out' => ['ok' => true]], $this->pushes(self::built(['outcome' => 'fixed', 'reason' => 'Now it works.']))];
         $this->t3(...$fix, ...$fix, ...$fix);
 
         $ticket = $this->work();
@@ -205,7 +204,7 @@ final class TicketRunnerTest extends TestCase
     {
         $this->testing();
         $same = self::prs(self::pr());
-        $this->gh($same, ...self::checks('failure'), ...[$same], ...self::checks('failure'), ...[['out' => 'log'], $same, $same, $same, $same]);
+        $this->gh($same, ...self::checks('failure'), ...[$same], ...self::checks('failure'), ...[['out' => 'log']]);
         $this->t3(['out' => ['ok' => true]], self::built(['outcome' => 'not_caused_by_this_pr', 'reason' => 'The registry is down.']));
 
         self::assertSame(StuckReason::FailureNotOurs, $this->work()->progress->stuckReason);
@@ -217,11 +216,125 @@ final class TicketRunnerTest extends TestCase
         $this->testing();
         $this->database->run('UPDATE ticket SET test_fixes = 2');
         $same = self::prs(self::pr());
-        $this->gh($same, ...self::checks('failure'), ...[$same], ...self::checks('failure'), ...[['out' => 'log'], $same, $same, $same, $same]);
+        $this->gh($same, ...self::checks('failure'), ...[$same], ...self::checks('failure'), ...[['out' => 'log']]);
         $this->t3(['out' => ['ok' => true]], self::built(['outcome' => 'fixed', 'reason' => 'Done.']));
 
         self::assertSame(StuckReason::TestsKeepFailing, $this->work()->progress->stuckReason);
         self::assertStringContainsString('without pushing a commit', $this->lastDetail());
+    }
+
+    public function testAReviewIsDoneByAnotherAgentAndItsFindingsAreAnswered(): void
+    {
+        $before = $this->reviewing();
+        $this->gh(
+            self::prs(self::pr()), self::issue(), ['out' => [[]]], [],
+            self::prs(self::pr()), ['out' => [[]]], [],
+            self::prs(self::pr()), ...self::checks('success'),
+        );
+        $this->t3(
+            self::built(['findings' => [
+                ['severity' => 'high', 'file' => 'src/Pay.php:3', 'problem' => 'It charges twice.'],
+                ['severity' => 'low', 'file' => 'src/Pay.php:9', 'problem' => 'Never retries.'],
+                ['severity' => 'low', 'file' => 'README.md', 'problem' => 'Out of date.'],
+            ]], 'mcp:2'),
+            ['out' => ['ok' => true]],
+            $this->pushes(self::built(['answers' => [['finding' => 1, 'fixed' => true, 'reason' => 'Added a key.'], ['finding' => 2, 'fixed' => false, 'reason' => 'It does, on line 12.']]])),
+        );
+
+        $states = [];
+        $ticket = $this->work($states, null);
+
+        self::assertSame(['fixing_review', 'testing', 'ready_for_you'], $states);
+        self::assertSame('mcp:1', $ticket->buildThread, 'The review does not replace the building thread.');
+        self::assertNotSame($before, $this->head());
+        self::assertSame($this->head(), $ticket->testedCommit);
+        self::assertEquals([
+            new Finding(1, 'high', 'src/Pay.php:3', 'It charges twice.', true, 'Added a key.'),
+            new Finding(2, 'low', 'src/Pay.php:9', 'Never retries.', false, 'It does, on line 12.'),
+            new Finding(3, 'low', 'README.md', 'Out of date.', false, 'The agent did not answer this finding.'),
+        ], (new FindingStore($this->database))->forTicket($this->ticket));
+
+        [$review, , $fix] = $this->calls('t3');
+        self::assertIsArray($review['arguments']);
+        $arguments = implode(' ', array_filter($review['arguments'], is_string(...)));
+        self::assertStringContainsString(' start ', $arguments);
+        self::assertStringContainsString('--worktree '.$before.' --branch review/289-1 --provider claudeAgent --model reviewer', $arguments);
+        self::assertIsArray($fix['arguments']);
+        self::assertSame(['thread', 'send', 'mcp:1'], \array_slice($fix['arguments'], 0, 3));
+        self::assertIsString($fix['input']);
+        self::assertStringContainsString('1. [high] src/Pay.php:3: It charges twice.', $fix['input']);
+        self::assertStringContainsString('is now at commit '.$before, $fix['input']);
+
+        $posts = array_values(array_filter(array_column($this->calls('gh'), 'input'), is_string(...)));
+        self::assertCount(2, $posts);
+        self::assertStringContainsString('1. **High**, `src/Pay.php:3`: It charges twice.', $posts[0]);
+        self::assertStringContainsString('2. **Not fixed.** It does, on line 12.', $posts[1]);
+    }
+
+    public function testAnEmptyReviewIsReadyForYou(): void
+    {
+        $this->reviewing();
+        $this->gh(self::prs(self::pr()), self::issue(), ['out' => [[]]], []);
+        $this->t3(self::built(['findings' => []], 'mcp:2'));
+
+        $states = [];
+        $this->work($states, null);
+        self::assertSame(['ready_for_you'], $states);
+    }
+
+    public function testAFinishedReviewIsUsedAgainAfterARestart(): void
+    {
+        $this->reviewing();
+        $jobs = new JobStore($this->database, $this->clock);
+        $jobs->finish($jobs->start($this->ticket, 'review', 1, 'Review it.', 'a', 'b', null), 'completed', ['findings' => []]);
+        $this->gh(self::prs(self::pr()), ['out' => [[['body' => 'x <!-- ticket-runner: review of #289 -->']]]]);
+
+        // The fake t3 fails on any call, so this proves that no second review starts.
+        self::assertSame(TicketState::ReadyForYou, $this->work(until: null)->progress->state);
+    }
+
+    public function testAReviewThatIsNotAListNeedsAPerson(): void
+    {
+        $this->reviewing();
+        $this->gh(self::prs(self::pr()), self::issue());
+        $this->t3(self::built(['findings' => [['severity' => 'high']]], 'mcp:2'));
+
+        self::assertSame(StuckReason::AgentFailed, $this->work(until: null)->progress->stuckReason);
+        self::assertStringContainsString('did not return a list of findings', $this->lastDetail());
+    }
+
+    public function testOnlyTestedCodeIsReviewed(): void
+    {
+        $tested = $this->reviewing();
+        $this->shell('cd server && git commit -q --allow-empty -m later');
+        // GitHub's API still names the old commit here, as it really does just after a push.
+        $this->gh(self::prs(self::pr($tested)));
+
+        self::assertSame(TicketState::Testing, $this->work(until: TicketState::Testing)->progress->state);
+    }
+
+    public function testClaimedFixesWithoutACommitNeedAPerson(): void
+    {
+        $this->reviewing();
+        $this->database->run("UPDATE ticket SET state = 'fixing_review', reviewed = 1");
+        (new FindingStore($this->database))->save($this->ticket, [new Finding(1, 'high', 'a', 'b')]);
+        $this->gh(self::prs(self::pr()));
+        $this->t3(['out' => ['ok' => true]], self::built(['answers' => [['finding' => 1, 'fixed' => true, 'reason' => 'Done.']]]));
+
+        self::assertSame(StuckReason::AgentFailed, $this->work(until: null)->progress->stuckReason);
+        self::assertStringContainsString('pushed nothing', $this->lastDetail());
+        self::assertNull((new FindingStore($this->database))->forTicket($this->ticket)[0]->fixed);
+    }
+
+    public function testDecliningEveryFindingNeedsNoCommit(): void
+    {
+        $this->reviewing();
+        $this->database->run("UPDATE ticket SET state = 'fixing_review', reviewed = 1");
+        (new FindingStore($this->database))->save($this->ticket, [new Finding(1, 'low', 'a', 'b')]);
+        $this->gh(self::prs(self::pr()), ['out' => [[]]], [], self::prs(self::pr()), ...self::checks('success'));
+        $this->t3(['out' => ['ok' => true]], self::built(['answers' => [['finding' => 1, 'fixed' => false, 'reason' => 'It is right as it is.']]]));
+
+        self::assertSame(TicketState::ReadyForYou, $this->work(until: null)->progress->state);
     }
 
     public function testLongLogsAreShortenedAndSaySo(): void
@@ -303,6 +416,35 @@ final class TicketRunnerTest extends TestCase
         $this->database->run("UPDATE ticket SET state = 'testing', build_thread = 'mcp:1'");
     }
 
+    /**
+     * Puts the ticket at the start of its review, which is at the commit that passed its tests. Returns that commit.
+     */
+    private function reviewing(): string
+    {
+        $this->testing();
+        $this->database->run("UPDATE ticket SET state = 'reviewing', tested_commit = :commit", ['commit' => $this->head()]);
+        (new StepSettingStore($this->database))->save($this->project, AgentStep::Review, new StepSetting(new AgentChoice('claudeAgent', 'reviewer'), 30));
+
+        return $this->head();
+    }
+
+    private function head(): string
+    {
+        return trim($this->shell('git -C server rev-parse ticket/289'));
+    }
+
+    /**
+     * Makes the fake agent push a commit before it gives this reply.
+     *
+     * @param array<string, mixed> $reply
+     *
+     * @return array<string, mixed>
+     */
+    private function pushes(array $reply): array
+    {
+        return ['run' => \sprintf('git -C %s commit -q --allow-empty -m fix', escapeshellarg($this->folder.'/server'))] + $reply;
+    }
+
     private function addProject(): void
     {
         $projects = new ProjectStore($this->database, $this->clock);
@@ -314,22 +456,32 @@ final class TicketRunnerTest extends TestCase
     /**
      * @param list<string> $states
      */
-    private function work(array &$states = []): Ticket
+    private function work(array &$states = [], ?TicketState $until = TicketState::Reviewing): Ticket
     {
         $gitHub = new GitHub(__DIR__.'/../Fake/gh', $this->clock);
-        $prs = new PullRequests($gitHub, $this->clock);
+        $prs = new PullRequests($gitHub, new Git());
         $agents = new AgentWork(new T3(__DIR__.'/../Fake/t3'), new JobStore($this->database, $this->clock), new StepSettingStore($this->database));
+        $tickets = new TicketStore($this->database, $this->clock);
         $runner = new TicketRunner(
-            new TicketStore($this->database, $this->clock),
+            $tickets,
             new TicketMachine(),
             new BuildStep($gitHub, $prs, new Git(), $agents),
-            new TestStep($gitHub, $this->clock),
+            new TestStep($gitHub, $prs, $this->clock),
             new FixTestsStep($gitHub, $prs, $agents),
+            new ReviewStep($gitHub, $prs, $agents, new JobStore($this->database, $this->clock), new FindingStore($this->database)),
+            new FixReviewStep($gitHub, $prs, $agents, new FindingStore($this->database)),
         );
 
-        return $runner->run($this->ticket, static function (Ticket $ticket) use (&$states): void {
-            $states[] = $ticket->progress->state->value;
-        });
+        try {
+            return $runner->run($this->ticket, static function (Ticket $ticket) use (&$states, $until): void {
+                $states[] = $ticket->progress->state->value;
+                if ($until === $ticket->progress->state) {
+                    throw new \UnexpectedValueException('Far enough');
+                }
+            });
+        } catch (\UnexpectedValueException) {
+            return $tickets->get($this->ticket);
+        }
     }
 
     /**
@@ -356,7 +508,7 @@ final class TicketRunnerTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private static function pr(string $commit = self::COMMIT): array
+    private static function pr(string $commit = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'): array
     {
         return ['number' => 351, 'state' => 'OPEN', 'headRefOid' => $commit, 'url' => 'https://pr', 'mergeable' => 'MERGEABLE', 'isCrossRepository' => false];
     }
@@ -386,9 +538,9 @@ final class TicketRunnerTest extends TestCase
      *
      * @return array<string, mixed>
      */
-    private static function built(?array $output): array
+    private static function built(?array $output, string $thread = 'mcp:1'): array
     {
-        return ['out' => ['threadId' => 'mcp:1', 'status' => 'completed', 'reply' => 'Done.', 'error' => null, 'output' => $output]];
+        return ['out' => ['threadId' => $thread, 'status' => 'completed', 'reply' => 'Done.', 'error' => null, 'output' => $output]];
     }
 
     /**
