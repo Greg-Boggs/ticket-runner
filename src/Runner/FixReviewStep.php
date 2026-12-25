@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Runner;
 
 use App\GitHub\GitHub;
+use App\Prompt\Placeholder;
+use App\Prompt\PromptWriter;
 use App\Storage\FindingStore;
 use App\Ticket\TicketEvent;
 
@@ -39,6 +41,7 @@ final readonly class FixReviewStep
         private PullRequests $pullRequests,
         private AgentWork $agents,
         private FindingStore $findings,
+        private PromptWriter $prompts,
     ) {
     }
 
@@ -52,7 +55,11 @@ final readonly class FixReviewStep
         $unanswered = array_filter($findings, static fn (Finding $finding): bool => null === $finding->fixed);
         if ([] !== $unanswered || null !== $ticket->note) {
             $work = $this->agents->resume($ticket, AgentStep::FixReview, self::RESULT)
-                ?? $this->agents->carryOn($ticket, AgentStep::FixReview, $pr->commit, [] === $unanswered ? self::onlyNote($pr->number) : self::prompt($pr->number, $findings), self::RESULT);
+                ?? $this->agents->carryOn($ticket, AgentStep::FixReview, $pr->commit, [] === $unanswered ? self::onlyNote($pr->number) : $this->prompts->write($ticket, AgentStep::FixReview, [
+                    Placeholder::Pr->value => '#'.$pr->number,
+                    Placeholder::Commit->value => $pr->commit,
+                    Placeholder::Findings->value => PromptWriter::findings($findings),
+                ]), self::RESULT);
             $outcome = $work->outcome;
             $problem = AgentWork::problem($outcome);
             if (null !== $problem) {
@@ -118,24 +125,5 @@ final readonly class FixReviewStep
     private static function onlyNote(int $pr): string
     {
         return "Do what the note below asks for PR #{$pr}, run the tests, and push to the same branch. Do not open another PR. There are no review findings, so return an empty list of answers.";
-    }
-
-    /**
-     * @param list<Finding> $findings
-     */
-    private static function prompt(int $pr, array $findings): string
-    {
-        $list = implode("\n\n", array_map(
-            static fn (Finding $finding): string => \sprintf('%d. [%s] %s: %s', $finding->number, $finding->severity, $finding->file, $finding->problem),
-            $findings,
-        ));
-
-        return <<<PROMPT
-            Another agent reviewed PR #{$pr} and found the problems below.
-
-            Fix each one, run the tests, and push to the same branch. If you think a finding is wrong, change nothing for it and say why. Answer every finding by its number. Do not open another PR.
-
-            {$list}
-            PROMPT;
     }
 }

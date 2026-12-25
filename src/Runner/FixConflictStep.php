@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace App\Runner;
 
-use App\GitHub\GitHub;
+use App\Prompt\Placeholder;
+use App\Prompt\PromptWriter;
 use App\Ticket\TicketEvent;
 
 /**
@@ -22,9 +23,9 @@ final readonly class FixConflictStep
     ];
 
     public function __construct(
-        private GitHub $gitHub,
         private PullRequests $pullRequests,
         private AgentWork $agents,
+        private PromptWriter $prompts,
     ) {
     }
 
@@ -40,7 +41,7 @@ final readonly class FixConflictStep
                 // Something was pushed since the conflict, so test that first.
                 return new Happening(TicketEvent::FixPushed, $pr->commit);
             }
-            $prompt = self::prompt($pr->number, $this->gitHub->defaultBranch($ticket->repository));
+            $prompt = $this->prompts->write($ticket, AgentStep::FixConflict, [Placeholder::Pr->value => '#'.$pr->number, Placeholder::Commit->value => $pr->commit]);
             $work = $this->agents->carryOn($ticket, AgentStep::FixConflict, $pr->commit, $prompt, self::RESULT);
         }
         $outcome = $work->outcome;
@@ -53,14 +54,5 @@ final readonly class FixConflictStep
         return $this->pullRequests->hasMovedFrom($ticket, $work->commit)
             ? new Happening(TicketEvent::FixPushed, $reason)
             : new Happening(TicketEvent::FixHadNoCommit, 'The agent finished without pushing a commit. '.$reason);
-    }
-
-    private static function prompt(int $pr, string $base): string
-    {
-        return <<<PROMPT
-            PR #{$pr} cannot merge, because it conflicts with {$base}.
-
-            Fetch origin, merge origin/{$base} into the branch, and resolve the conflicts. Keep what both sides set out to do. Look at the history of {$base} to see why it changed. Then run the tests and push to the same branch. Do not rebase, force a push or open another PR.
-            PROMPT;
     }
 }

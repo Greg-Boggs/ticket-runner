@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Tests\Controller;
 
+use App\Prompt\PromptText;
 use App\Runner\AgentStep;
+use App\Runner\Finding;
 use App\Runner\StepSetting;
 use App\Storage\Database;
 use App\Storage\DataFolder;
+use App\Storage\FindingStore;
 use App\Storage\ProjectStore;
 use App\Storage\StepSettingStore;
 use App\T3\AgentChoice;
@@ -22,6 +25,8 @@ final class SetupControllerTest extends WebTestCase
     private string $folder;
     private KernelBrowser $client;
     private StepSettingStore $settings;
+    private Database $database;
+    private ProjectStore $projects;
 
     protected function setUp(): void
     {
@@ -31,6 +36,7 @@ final class SetupControllerTest extends WebTestCase
         $_ENV['T3CODE_HOME'] = $_SERVER['T3CODE_HOME'] = $this->folder;
         $_ENV['T3_COMMAND'] = $_SERVER['T3_COMMAND'] = __DIR__.'/../Fake/t3';
         $_ENV['FAKE_T3'] = $this->folder.'/t3';
+        $_ENV['GH_COMMAND'] = $_SERVER['GH_COMMAND'] = __DIR__.'/../Fake/gh';
         file_put_contents($this->folder.'/t3', '[]');
         $this->offer(['codex' => ['gpt-9' => ['low', 'high'], 'gpt-1' => ['low']], 'claudeAgent' => ['opus-9' => ['low', 'max'], 'haiku-9' => []]]);
         $model = static fn (string $slug, string $status = 'current'): array => ['slug' => $slug, 'name' => strtoupper($slug), 'status' => $status];
@@ -40,15 +46,16 @@ final class SetupControllerTest extends WebTestCase
             'antigravity' => ['models' => [$model('gemini-9')]],
         ]]], \JSON_THROW_ON_ERROR));
         $this->client = self::createClient(server: ['HTTP_SEC_FETCH_SITE' => 'same-origin']);
-        $database = new Database(new DataFolder($this->folder.'/data'), __DIR__.'/../../migrations');
-        new ProjectStore($database, new MockClock())->add('Shop', 'example/shop', '/shop', 'someone');
+        $database = $this->database = new Database(new DataFolder($this->folder.'/data'), __DIR__.'/../../migrations');
+        $this->projects = new ProjectStore($database, new MockClock());
+        $this->projects->add('Shop', 'example/shop', '/shop', 'someone');
         $this->settings = new StepSettingStore($database);
     }
 
     protected function tearDown(): void
     {
         parent::tearDown();
-        foreach (['TICKET_RUNNER_DATA', 'T3CODE_HOME', 'T3_COMMAND', 'FAKE_T3', 'FAKE_T3_MODELS'] as $name) {
+        foreach (['TICKET_RUNNER_DATA', 'T3CODE_HOME', 'T3_COMMAND', 'FAKE_T3', 'FAKE_T3_MODELS', 'GH_COMMAND'] as $name) {
             unset($_ENV[$name], $_SERVER[$name]);
         }
         (new Filesystem())->remove($this->folder);
@@ -138,11 +145,69 @@ final class SetupControllerTest extends WebTestCase
         self::assertResponseRedirects('/projects/1/setup?saved=1');
     }
 
+    public function testEditingAPrompt(): void
+    {
+        $this->save(['build' => ['codex', 'gpt-9', ''], 'review' => ['codex', 'gpt-9', '']]);
+        $this->client->request('GET', '/projects/1/setup');
+        self::assertSame(PromptText::original(AgentStep::Build), $this->client->getCrawler()->filter('#build-prompt')->text(normalizeWhitespace: false));
+        self::assertSame(['ticket', 'ticket text', 'repository', 'branch', 'main branch'], $this->client->getCrawler()->filter('.step')->first()->filter('[data-insert]')->each(static fn (Crawler $button): string => $button->text()));
+
+        $this->client->submitForm('Save', ['build[prompt]' => "Do [tickets].\r\nNow.", 'build[minutes]' => '5000']);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('#build-prompt-problem', 'nothing to fill in for [tickets]');
+        self::assertSelectorTextContains('#build-minutes-problem', 'from 1 to 1440');
+        self::assertSelectorTextContains('#build-prompt', 'Do [tickets].');
+        self::assertCount(1, $this->client->getCrawler()->filter('details[open]'));
+        self::assertNull($this->settings->prompt(1, AgentStep::Build));
+
+        $this->client->submitForm('Save', ['build[prompt]' => "Do [ticket].\r\nNow.", 'build[minutes]' => '30', 'fix_tests[minutes]' => '10']);
+        self::assertResponseRedirects('/projects/1/setup?saved=1');
+        self::assertSame("Do [ticket].\nNow.", $this->settings->prompt(1, AgentStep::Build));
+        self::assertSame([1800, 600], [$this->settings->timeLimit(1, AgentStep::Build), $this->settings->timeLimit(1, AgentStep::FixTests)]);
+        self::assertNull($this->settings->prompt(1, AgentStep::Review), 'The original is not saved.');
+        self::assertNull($this->settings->find(1, AgentStep::FixTests), 'It still uses the build step\'s agent.');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('summary', 'your own prompt');
+
+        // What "Restore the original" puts back.
+        $this->client->submitForm('Save', ['build[prompt]' => (string) $this->client->getCrawler()->filter('.step')->first()->filter('[data-original]')->attr('data-original')]);
+        self::assertNull($this->settings->prompt(1, AgentStep::Build));
+    }
+
+    public function testPreview(): void
+    {
+        self::assertSame('Choose tickets first. The preview needs one to fill in.', $this->preview('build', 'Do [ticket].')['problem'] ?? null);
+        self::assertStringContainsString('[findings] cannot be filled in at this step.', (string) json_encode($this->preview('build', '[findings]')));
+
+        foreach ([5 => 'done', 6 => 'waiting', 7 => 'waiting'] as $number => $state) {
+            $this->projects->addTicket(1, $number, 'Ticket '.$number, null);
+            $this->database->run('UPDATE ticket SET state = :state WHERE number = :number', ['state' => $state, 'number' => $number]);
+        }
+        $this->database->run("UPDATE ticket SET pr_number = 50, tested_commit = 'abc' WHERE number = 5");
+        self::assertSame(['ticket' => 6, 'text' => 'Do #6 on ticket/6.', 'notes' => []], $this->preview('build', 'Do [ticket] on [branch].'));
+
+        $prefix = 'The branch ticket/5 is now at commit abc. If your worktree is not at that commit, someone else pushed. Fetch the branch and move to it before you do anything else.';
+        $madeUp = $this->preview('fix_review', '[PR]: [findings]');
+        self::assertStringStartsWith($prefix."\n\n#50: 1. [medium]", \is_string($madeUp['text'] ?? null) ? $madeUp['text'] : '');
+        self::assertSame(['#5 has no review findings now, so an example is shown.'], $madeUp['notes']);
+        new FindingStore($this->database)->save(1, [new Finding(1, 'high', 'a.php', 'It uses [PR].')]);
+        self::assertSame(['ticket' => 5, 'text' => $prefix."\n\n#50: 1. [high] a.php: It uses [PR].", 'notes' => []], $this->preview('fix_review', '[PR]: [findings]'));
+        self::assertSame(['ticket' => 5, 'text' => 'Look at #50, abc.', 'notes' => []], $this->preview('review', 'Look at [PR], [commit].'));
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function preview(string $step, string $prompt): array
+    {
+        $this->client->request('POST', '/projects/1/setup/preview', ['step' => $step, 'prompt' => $prompt]);
+
+        return (array) json_decode((string) $this->client->getResponse()->getContent(), true);
+    }
+
     public function testWhenT3DoesNotAnswer(): void
     {
-        unset($_ENV['FAKE_T3_MODELS'], $_SERVER['FAKE_T3_MODELS']);
-        $down = ['exit' => 1, 'err' => 'No running T3 Code server uses /x.'];
-        file_put_contents($this->folder.'/t3', json_encode(array_fill(0, 20, $down)));
+        $_ENV['FAKE_T3_MODELS'] = '';
         $this->client->request('GET', '/projects/1/setup');
         self::assertResponseStatusCodeSame(502);
         self::assertSelectorTextContains('.notice', 'No running T3 Code server');

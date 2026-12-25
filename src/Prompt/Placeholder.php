@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Prompt;
+
+use App\Runner\AgentStep;
+
+/**
+ * What a prompt can leave open, for the app to fill in when it sends it. In the text it is written in square brackets.
+ */
+enum Placeholder: string
+{
+    case Ticket = 'ticket';
+    case TicketText = 'ticket text';
+    case Repository = 'repository';
+    case Branch = 'branch';
+    case MainBranch = 'main branch';
+    case Pr = 'PR';
+    case Commit = 'commit';
+    case TestLog = 'test log';
+    case Findings = 'findings';
+
+    /**
+     * @return list<self>
+     */
+    public static function in(AgentStep $step): array
+    {
+        $always = [self::Ticket, self::TicketText];
+        $names = [self::Repository, self::Branch, self::MainBranch];
+
+        return match ($step) {
+            AgentStep::Build => [...$always, ...$names],
+            AgentStep::FixTests => [self::Pr, self::TestLog, ...$always, ...$names, self::Commit],
+            AgentStep::Review, AgentStep::FixConflict => [self::Pr, ...$always, ...$names, self::Commit],
+            AgentStep::FixReview => [self::Pr, self::Findings, ...$always, ...$names, self::Commit],
+        };
+    }
+
+    public function written(): string
+    {
+        return '['.$this->value.']';
+    }
+
+    /**
+     * What it becomes, for the person who writes the prompt.
+     */
+    public function help(): string
+    {
+        return match ($this) {
+            self::Ticket => 'The ticket’s number, such as #289',
+            self::TicketText => 'The ticket’s title and full text',
+            self::Repository => 'The repository’s name',
+            self::Branch => 'The ticket’s branch',
+            self::MainBranch => 'The branch that PRs merge into',
+            self::Pr => 'The PR’s number, such as #351',
+            self::Commit => 'The PR’s latest commit',
+            self::TestLog => 'The logs of the checks that failed',
+            self::Findings => 'The review’s findings, with numbers',
+        };
+    }
+}

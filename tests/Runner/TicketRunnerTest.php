@@ -8,11 +8,13 @@ use App\Git\Git;
 use App\GitHub\GitHub;
 use App\Go\FixedOrders;
 use App\Go\StopAt;
+use App\Prompt\PromptWriter;
 use App\Runner\AgentPaused;
 use App\Runner\AgentStep;
 use App\Runner\AgentWork;
 use App\Runner\BuildStep;
 use App\Runner\CannotContinue;
+use App\Runner\FailedLogs;
 use App\Runner\Finding;
 use App\Runner\FixConflictStep;
 use App\Runner\FixReviewStep;
@@ -520,13 +522,13 @@ final class TicketRunnerTest extends TestCase
     public function testLongLogsAreShortenedAndSaySo(): void
     {
         $log = str_repeat("é noise\n", 5000)."the reason\n##[error]exit 1\ncleanup";
-        $short = FixTestsStep::shorten($log, 2000);
+        $short = FailedLogs::shorten($log, 2000);
 
         self::assertLessThan(2200, \strlen($short));
         self::assertStringStartsWith('[The first part of this log was left out.', $short);
         self::assertStringEndsWith("the reason\n##[error]exit 1", $short);
         self::assertTrue(mb_check_encoding($short, 'UTF-8'));
-        self::assertSame('short', FixTestsStep::shorten("short\n", 2000));
+        self::assertSame('short', FailedLogs::shorten("short\n", 2000));
     }
 
     public function testAnEarlierPullRequestIsPickedUpWithoutANewAgent(): void
@@ -803,17 +805,18 @@ final class TicketRunnerTest extends TestCase
         $gitHub = new GitHub(__DIR__.'/../Fake/gh', $this->clock);
         $prs = new PullRequests($gitHub, new Git());
         $agents = new AgentWork(new T3(__DIR__.'/../Fake/t3'), new JobStore($this->database, $this->clock), new TicketStore($this->database, $this->clock), new StepSettingStore($this->database), $this->clock, $this->events);
+        $prompts = new PromptWriter(new StepSettingStore($this->database), $gitHub);
         $tickets = new TicketStore($this->database, $this->clock);
         $runner = new TicketRunner(
             $tickets,
             new TicketMachine(),
-            new BuildStep($gitHub, $prs, new Git(), $agents),
+            new BuildStep($gitHub, $prs, new Git(), $agents, $prompts),
             new TestStep($gitHub, $prs, $this->clock),
-            new FixTestsStep($gitHub, $prs, $agents),
-            new ReviewStep($gitHub, $prs, $agents, new FindingStore($this->database)),
-            new FixReviewStep($gitHub, $prs, $agents, new FindingStore($this->database)),
+            new FixTestsStep($gitHub, $prs, $agents, $prompts, new FailedLogs($gitHub)),
+            new ReviewStep($gitHub, $prs, $agents, new FindingStore($this->database), $prompts),
+            new FixReviewStep($gitHub, $prs, $agents, new FindingStore($this->database), $prompts),
             new MergeStep($gitHub, $prs, new Worktrees(new JobStore($this->database, $this->clock), new T3(__DIR__.'/../Fake/t3'), new Git())),
-            new FixConflictStep($gitHub, $prs, $agents),
+            new FixConflictStep($prs, $agents, $prompts),
         );
 
         try {

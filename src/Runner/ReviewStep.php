@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace App\Runner;
 
 use App\GitHub\GitHub;
-use App\GitHub\Issue;
-use App\GitHub\PullRequest;
+use App\Prompt\Placeholder;
+use App\Prompt\PromptWriter;
 use App\Storage\FindingStore;
 use App\Ticket\TicketEvent;
 
@@ -41,6 +41,7 @@ final readonly class ReviewStep
         private PullRequests $pullRequests,
         private AgentWork $agents,
         private FindingStore $findings,
+        private PromptWriter $prompts,
     ) {
     }
 
@@ -56,7 +57,8 @@ final readonly class ReviewStep
             if ($pr->commit !== $ticket->testedCommit) {
                 return new Happening(TicketEvent::HeadMoved, 'Something was pushed after the tests passed.');
             }
-            $work = $this->agents->start($ticket, AgentStep::Review, $pr->commit, self::prompt($ticket, $pr, $this->gitHub->issue($ticket->repository, $ticket->number)), self::RESULT);
+            $prompt = $this->prompts->write($ticket, AgentStep::Review, [Placeholder::Pr->value => '#'.$pr->number, Placeholder::Commit->value => $pr->commit]);
+            $work = $this->agents->start($ticket, AgentStep::Review, $pr->commit, $prompt, self::RESULT);
         }
         $problem = AgentWork::problem($work->outcome);
         if (null !== $problem) {
@@ -109,20 +111,5 @@ final readonly class ReviewStep
             static fn (Finding $finding): string => \sprintf('%d. **%s**, `%s`: %s', $finding->number, ucfirst($finding->severity), str_replace('`', '', $finding->file), $finding->problem),
             $findings,
         ));
-    }
-
-    private static function prompt(Ticket $ticket, PullRequest $pr, Issue $issue): string
-    {
-        return <<<PROMPT
-            Review PR #{$pr->number} in {$ticket->repository->name}. You did not write it. The worktree you are in is at the PR's latest commit, {$pr->commit}.
-
-            Check each acceptance criterion in the issue below, then look for bugs that the tests miss. Report real problems only, and not style or taste. An empty list is a good answer if the PR is right.
-
-            This is the only review the PR gets. Do not change, push or post anything. The app posts your findings.
-
-            # {$issue->title}
-
-            {$issue->body}
-            PROMPT;
     }
 }

@@ -87,5 +87,10 @@ progress { width: 100%; accent-color: var(--go); }
 .good { border-color: var(--go); }
 .menus { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: 0 1rem; }
 .menus .field { margin: .5rem 0; }
+.step details { margin: .5rem 0; }
+/* It grows with the text, in browsers that can do that. */
+.field .prompt { max-width: 100%; field-sizing: content; min-height: 10lh; max-height: 30lh; }
+.insert { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.insert button { margin: 0; }
 .notice ul { margin: .25rem 0; padding-left: 1.25rem; }
 [hidden] { display: none; }

@@ -156,7 +156,7 @@ final readonly class AgentWork
     public function start(Ticket $ticket, AgentStep $step, string $commit, string $prompt, array $schema): Work
     {
         $this->requireAlone($ticket);
-        $prompt = self::withNote($ticket, $prompt);
+        $prompt = self::message($ticket, null, $prompt);
         $setting = $this->setting($ticket, $step);
         $attempt = $this->attempt($ticket, $step);
         $job = $this->open($ticket, $step, $attempt, $commit, $prompt, $setting);
@@ -196,12 +196,7 @@ final readonly class AgentWork
         }
         $this->requireAlone($ticket);
         $setting = $this->setting($ticket, $step);
-        // Someone else may have pushed. The agent would then look at its own old copy, and say that a real problem is not there.
-        $prompt = self::withNote($ticket, null === $commit ? $prompt : <<<PROMPT
-            The branch {$ticket->branch()} is now at commit {$commit}. If your worktree is not at that commit, someone else pushed. Fetch the branch and move to it before you do anything else.
-
-            {$prompt}
-            PROMPT);
+        $prompt = self::message($ticket, $commit, $prompt);
         // The thread keeps the model of its last job, so set it every time.
         $this->t3->configure($thread->id, $setting->agent);
         // An answer to a question does not count as a new run.
@@ -226,8 +221,18 @@ final readonly class AgentWork
         return null === $job ? null : $this->thread($ticket, $job);
     }
 
-    private static function withNote(Ticket $ticket, string $prompt): string
+    /**
+     * The whole message that an agent gets.
+     *
+     * @param string|null $commit where the ticket's branch is now, for an agent that carries on in its own worktree
+     */
+    public static function message(Ticket $ticket, ?string $commit, string $prompt): string
     {
+        if (null !== $commit) {
+            // Someone else may have pushed. The agent would then look at its own old copy, and say that a real problem is not there.
+            $prompt = "The branch {$ticket->branch()} is now at commit {$commit}. If your worktree is not at that commit, someone else pushed. Fetch the branch and move to it before you do anything else.\n\n".$prompt;
+        }
+
         return null === $ticket->note ? $prompt : $prompt."\n\n# A note from the person in charge\n\nThis comes first where it says something else than the text above.\n\n".$ticket->note;
     }
 
@@ -401,6 +406,10 @@ final readonly class AgentWork
         $setting = $this->settings->find($ticket->projectId, $step);
         if (null === $setting && $step->carriesOn()) {
             $setting = $this->settings->find($ticket->projectId, AgentStep::Build);
+            $limit = $this->settings->timeLimit($ticket->projectId, $step);
+            if (null !== $setting && null !== $limit) {
+                $setting = new StepSetting($setting->agent, $limit);
+            }
         }
 
         return $setting ?? throw new CannotContinue(\sprintf('Choose an agent for the %s step first.', str_replace('_', ' ', $step->value)));
