@@ -9,6 +9,7 @@ use App\Runner\AgentStep;
 use App\Runner\Happening;
 use App\Runner\RunnerLock;
 use App\Runner\StepSetting;
+use App\Setup\Template;
 use App\Storage\Database;
 use App\Storage\DataFolder;
 use App\Storage\GoStore;
@@ -85,6 +86,44 @@ final class ProjectControllerTest extends WebTestCase
         $project = $this->projects->find(1);
         self::assertNotNull($project);
         self::assertSame(['Shop', 'example/shop', 'work', $this->folder.'/shop'], [$project->name, $project->repository->name, $project->repository->account, $project->folder]);
+    }
+
+    public function testANewProjectStartsWithTheLastSetup(): void
+    {
+        $settings = new StepSettingStore($this->database);
+        $template = new Template($this->database, $this->projects);
+        $first = $this->projects->add('First', 'home-office/first', '/first', 'home');
+        $settings->save($first, AgentStep::Build, new StepSetting(new AgentChoice('codex', 'builder', ['reasoningEffort' => 'high']), 600));
+        $settings->savePrompt($first, AgentStep::Build, 'Do [ticket] of Home-Office/First, not home-office/first-aid.');
+        $settings->savePrompt($first, AgentStep::Review, 'Ask @home about it.');
+        $settings->savePrompt($first, AgentStep::FixReview, 'Use ghp_'.str_repeat('a', 36));
+        $settings->saveTimeLimit($first, AgentStep::FixTests, 300);
+        self::assertSame([AgentStep::Review, AgentStep::FixReview], $template->leftOut($this->projects->find($first) ?? self::fail()));
+
+        // This one was there before the app had templates.
+        $second = $this->addShop();
+        self::assertEquals($settings->find($first, AgentStep::Build), $settings->find($second, AgentStep::Build));
+        self::assertSame('Do [ticket] of [repository], not home-office/first-aid.', $settings->prompt($second, AgentStep::Build));
+        self::assertSame([null, null], [$settings->prompt($second, AgentStep::Review), $settings->prompt($second, AgentStep::FixReview)]);
+        self::assertSame(300, $settings->timeLimit($second, AgentStep::FixTests));
+        self::assertStringNotContainsString('Home-Office/First', (string) json_encode($this->database->select('SELECT * FROM template'), \JSON_UNESCAPED_SLASHES));
+
+        // Neither the first project nor the template changes the second one afterwards.
+        $settings->savePrompt($first, AgentStep::Build, 'Something else.');
+        $template->remember($this->projects->find($first) ?? self::fail());
+        self::assertSame('Do [ticket] of [repository], not home-office/first-aid.', $settings->prompt($second, AgentStep::Build));
+        $this->database->run('DELETE FROM project WHERE id = :id', ['id' => $second]);
+        self::assertSame('Something else.', $settings->prompt($this->addShop(), AgentStep::Build));
+    }
+
+    private function addShop(): int
+    {
+        $this->fake('gh', self::WRITE);
+        $this->fake('t3', self::IN_T3);
+        $this->client->request('POST', '/projects/new', ['name' => 'Shop', 'account' => 'home', 'repository' => 'example/shop', 'folder' => $this->folder.'/shop']);
+        self::assertResponseStatusCodeSame(303);
+
+        return (int) $this->database->select('SELECT MAX(id) AS id FROM project')[0]['id'];
     }
 
     /**

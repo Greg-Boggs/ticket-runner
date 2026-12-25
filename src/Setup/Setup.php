@@ -22,7 +22,7 @@ final readonly class Setup
 {
     public const int MAX_MINUTES = 24 * 60;
 
-    public function __construct(private Database $database, private ProjectStore $projects, private StepSettingStore $settings, private T3 $t3)
+    public function __construct(private Database $database, private ProjectStore $projects, private StepSettingStore $settings, private T3 $t3, private Template $template)
     {
     }
 
@@ -94,6 +94,7 @@ final readonly class Setup
                     $this->settings->saveTimeLimit($project->id, $step, 60 * (int) $minutes);
                 }
             }
+            $this->template->remember($project);
         });
 
         return [];

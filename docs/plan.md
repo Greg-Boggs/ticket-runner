@@ -90,7 +90,7 @@ Every step starts with a working prompt. Words in square brackets, such as `[tic
 
 Two short messages cannot be edited: the one that asks an agent to carry on with a build that stopped halfway, and the one that goes along with your note when there is nothing else to fix. The app also adds where the branch is now, your note, and the format of the answer.
 
-Your setup is saved as a template. A new project starts from your last template.
+Your setup is saved as a template: the agents, prompts and time limits, but nothing that belongs to one project. A new project starts with a copy of the last one you saved, so changing one project never changes another. If a prompt names the repository, the template says `[repository]` instead. A prompt that names your GitHub account, or has a token in it, is left out, and Setup tells you.
 
 If the epics and tickets already exist on GitHub, you select the epics and skip steps 2 to 4. Go then says "Start epic 1".
 

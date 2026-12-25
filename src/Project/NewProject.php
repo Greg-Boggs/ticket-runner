@@ -9,6 +9,7 @@ use App\Git\GitException;
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
 use App\GitHub\Repository;
+use App\Setup\Template;
 use App\Storage\ProjectStore;
 use App\T3\T3;
 use App\T3\T3Exception;
@@ -23,6 +24,7 @@ final readonly class NewProject
         private GitHub $gitHub,
         private T3 $t3,
         private Git $git,
+        private Template $template,
     ) {
     }
 
@@ -70,7 +72,10 @@ final readonly class NewProject
             throw new InvalidProject($problems ?: ['repository' => 'The project cannot be added.']);
         }
 
-        return $this->projects->add($name, $found->name, $path, $account, $allowNoTests);
+        $id = $this->projects->add($name, $found->name, $path, $account, $allowNoTests);
+        $this->template->copyTo($id);
+
+        return $id;
     }
 
     private function path(string $folder): ?string

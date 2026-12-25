@@ -15,6 +15,7 @@ use App\Runner\StepSetting;
 use App\Setup\AgentMenus;
 use App\Setup\Preview;
 use App\Setup\Setup;
+use App\Setup\Template;
 use App\Storage\GoStore;
 use App\Storage\ProjectStore;
 use App\Storage\StepSettingStore;
@@ -37,6 +38,7 @@ final class SetupController extends AbstractController
         private readonly Setup $setup,
         private readonly AgentMenus $menus,
         private readonly GoStore $go,
+        private readonly Template $template,
     ) {
     }
 
@@ -149,6 +151,7 @@ final class SetupController extends AbstractController
             'agents' => $agents,
             'down' => $down,
             'saved' => $saved && [] === $problems && null === $down,
+            'leftOut' => $saved ? array_map(static fn (AgentStep $step): string => $step->label(), $this->template->leftOut($project)) : [],
         ], new Response(status: null === $down ? $status : Response::HTTP_BAD_GATEWAY));
     }
 
