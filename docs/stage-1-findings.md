@@ -1,8 +1,8 @@
 # Stage 1 findings
 
-Tested 2026-12-24 with `t3` 0.1.17, `gh` 2.108.0 and PHP 8.5 on Linux. These answer the questions in [plan.md](plan.md#questions-stage-1-must-answer).
+Tested 2026-12-24 with `t3` 0.1.17, `gh` 2.108.0 and PHP 8.5 on Linux. These answer the questions the [plan](plan.md) depended on.
 
-Agent tests used small jobs on a small Claude model. No full ticket has gone from issue to merge yet.
+Agent tests used small jobs on a small Claude model, with Codex as the reviewer.
 
 ## Answers
 
@@ -49,19 +49,71 @@ No. `t3 serve` ran a job with no desktop app attached to it. Some T3 server must
 
 ### 6. Can it ship as a single program?
 
-Not answered yet. See [#9](https://github.com/Greg-Boggs/ticket-runner/issues/9).
+Yes. A small Symfony 8.2 app was built with FrankenPHP's static builder and run with no PHP on the `PATH`.
 
-## Changes this suggests to the plan
+- The file is 131 MB. It needs Linux with glibc 2.28 or newer.
+- `./probe php-server --listen 127.0.0.1:47822` serves Twig pages, and `./probe php-cli bin/console ...` runs commands.
+- Both used the same SQLite file at the same time, and both ran `t3` and `gh` with the existing sign-ins.
+- The build took 24 minutes on a first run, about 8 of them exporting a 3.7 GB build image. CI should copy out the file and not export the image.
+
+Things to design around:
+
+- **It unpacks itself into the temp folder** at startup, 16 MB here, and leaves it there. It refuses to start if that folder is writable by other users and has no sticky bit. The app should set `TMPDIR` to its own private folder.
+- **The web server does not know its own path.** `PHP_BINARY` is empty there, so it cannot use that to start the runner.
+- **The builder chose PHP 8.6.1**, while development used 8.5. Pin one version for both.
+
+The build file was FrankenPHP's documented one, with `dunglas/frankenphp:static-builder-gnu` and a `PHP_EXTENSIONS` list that includes `pdo_sqlite` and `pcntl`.
+
+### 7. Where do the agent and model menus get their choices?
+
+No `t3` command prints them, but two sources together cover it, and neither needs a sign-in.
+
+- **Names:** `userdata/model-manifest.json` in T3's data folder lists each provider's models, with a display name and whether each is current or legacy.
+- **Everything else:** ask T3 to start a thread from a base branch that does not exist. It checks the agent, model and options first, then refuses because of the branch, so nothing is created.
+
+```
+t3 thread start --provider codex --model gpt-6-luna --option reasoningEffort=? \
+  --worktree no-such-branch --branch x <project> hi
+```
+
+| What is wrong | What T3 says |
+|---|---|
+| Agent is turned off | `Provider instance "cursor" is disabled for project ...` |
+| Unknown model | `Model x is not advertised by provider codex. Advertised models: ...` (first eight only) |
+| Unknown effort | `Option reasoningEffort must be one of: low, medium, high, xhigh, max.` |
+| Nothing | `Base ref "no-such-branch" does not resolve to a commit` |
+
+The effort option is called `effort` for Claude and `reasoningEffort` for Codex, and the levels differ by model.
+
+**Fallback:** if the file is missing or has changed, let the user type a model name and check it with the same dry run. The file is internal to T3, so it could change without notice.
+
+T3's MCP server also returns the full list, but it needs its own browser sign-in. A token from `t3 auth session issue` was refused.
+
+## The full loop
+
+A script took one ticket from issue to merged PR in a private sandbox repository, in about two minutes. The build agent was told to plant a failing test and to miss one requirement, so that both fix steps had something to do.
+
+| Step | What happened |
+|---|---|
+| Build | One PR on `ticket/1`. The PR number the agent gave matched GitHub |
+| Tests | Failed, as planned |
+| Fix tests | Same thread, new commit on the same branch, tests passed |
+| Review | Codex, in a new thread. It found the missed requirement and one real bug that was not planted |
+| Fix review | Same thread as the build. Both findings fixed, tests passed |
+| Merge, old commit | Refused: `Head branch was modified. Review and try the merge again.` |
+| Merge, tested commit | Merged, and GitHub closed the issue |
+
+Not covered: merge conflicts, a review with no findings, and an agent that disagrees with a finding.
+
+## What this changed in the plan
 
 1. **Give each ticket a fixed branch name**, such as `ticket/289`. T3 refuses to start a thread on a branch that exists, so a crash cannot start the same ticket twice. To find the lost thread, list the project's threads by title, then read the branch with `show`. The list leaves the branch empty.
 2. **After a restart, look before sending.** T3 resumes interrupted and limited threads by itself. A second message would queue extra work behind the first.
 3. **Treat a `failed` thread as possibly waiting.** If the cause is a usage limit, wait for the reset. Do not count it as a failed attempt or a stuck ticket.
 4. **Recover a lost result by asking again**, and use GitHub to confirm what happened, as the plan already does.
 
-`gh` already covers the GitHub side: `issue create --parent --blocked-by`, `issue view --json subIssues,blockedBy`, and `pr merge --match-head-commit`. These were checked in the help text only.
+`gh` already covers the GitHub side: `issue create --parent --blocked-by`, `issue view --json subIssues,blockedBy`, and `pr merge --match-head-commit`. The first and last have been used for real, and the parent and blocker fields were read back correctly.
 
 ## Still to prove
 
-- Where the app gets the list of agents and models. No `t3` command prints it. See [#8](https://github.com/Greg-Boggs/ticket-runner/issues/8).
-- One real ticket from issue to merged PR, including a failing test and a review. See [#7](https://github.com/Greg-Boggs/ticket-runner/issues/7).
 - What a Claude usage limit looks like through the `t3` command.
