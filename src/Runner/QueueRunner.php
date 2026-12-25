@@ -38,6 +38,7 @@ final readonly class QueueRunner
         private ReviewStore $reviews,
         private NoteStore $notes,
         private NewTickets $newTickets,
+        private EpicsStep $epics,
         private Git $git,
         private ClockInterface $clock,
     ) {
@@ -60,6 +61,19 @@ final readonly class QueueRunner
                 $this->stuck->label($projectId);
             } catch (GitHubException) {
                 // A label is no reason to stop. It is tried again after the next ticket.
+            }
+            $rows = $this->projects->tickets($projectId);
+            if (GoButton::isAfterDocs($rows) && [] === $this->projects->plannedEpics($projectId)) {
+                $this->go->busy($projectId, true);
+                try {
+                    $problem = $this->epics->write($this->tickets->get((int) $rows[0]['id']));
+                } finally {
+                    $this->go->busy($projectId, false);
+                }
+                if (null !== $problem) {
+                    return new QueueEnd(QueueEndReason::Blocked, problems: [$problem]);
+                }
+                continue;
             }
             $next = $this->next($projectId, $orders);
             if ($next instanceof QueueEnd) {
@@ -162,7 +176,7 @@ final readonly class QueueRunner
             }
         }
         if (GoButton::isAfterDocs($rows)) {
-            return new QueueEnd(QueueEndReason::DocsDone);
+            return new QueueEnd(QueueEndReason::EpicsMade);
         }
         if (self::areOver($rows)) {
             return new QueueEnd(QueueEndReason::Finished);

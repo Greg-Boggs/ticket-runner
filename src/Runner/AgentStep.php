@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace App\Runner;
 
 /**
- * The steps that an agent does while a ticket is worked on.
+ * The steps that an agent does.
  */
 enum AgentStep: string
 {
     case Docs = 'docs';
+    case Epics = 'epics';
     case Build = 'build';
     case FixTests = 'fix_tests';
     case Review = 'review';
@@ -20,6 +21,7 @@ enum AgentStep: string
     {
         return match ($this) {
             self::Docs => 'Write the docs',
+            self::Epics => 'Create the epics',
             self::Build => 'Do the ticket',
             self::FixTests => 'Fix the tests',
             self::Review => 'Review the PR',
@@ -35,8 +37,16 @@ enum AgentStep: string
     {
         return match ($this) {
             self::FixTests, self::FixReview, self::FixConflict => true,
-            self::Docs, self::Build, self::Review => false,
+            self::Docs, self::Epics, self::Build, self::Review => false,
         };
+    }
+
+    /**
+     * Whether the step is done once for the project. The ticket for the docs stands for it.
+     */
+    public function isAboutProject(): bool
+    {
+        return self::Docs === $this || self::Epics === $this;
     }
 
     /**
@@ -44,6 +54,6 @@ enum AgentStep: string
      */
     public function followsBuild(): bool
     {
-        return $this->carriesOn() || self::Docs === $this;
+        return $this->carriesOn() || $this->isAboutProject();
     }
 }

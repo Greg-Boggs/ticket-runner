@@ -384,7 +384,11 @@ final readonly class AgentWork
 
     private static function branch(Ticket $ticket, AgentStep $step, int $attempt): string
     {
-        return AgentStep::Review === $step ? $ticket->reviewBranch($attempt) : $ticket->branch();
+        return match ($step) {
+            AgentStep::Review => $ticket->reviewBranch($attempt),
+            AgentStep::Epics => $ticket->epicsBranch($attempt),
+            default => $ticket->branch(),
+        };
     }
 
     /**
@@ -399,7 +403,7 @@ final readonly class AgentWork
     }
 
     /**
-     * The steps that write the docs or fix something use the build step's agent unless they have their own.
+     * The steps about the whole project and those that fix something use the build step's agent unless they have their own.
      */
     private function setting(Ticket $ticket, AgentStep $step): StepSetting
     {

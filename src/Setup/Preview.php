@@ -42,7 +42,7 @@ final readonly class Preview
     public function of(int $projectId, AgentStep $step, string $text): array
     {
         $ticket = $this->ticket($projectId, $step);
-        $notes = 0 === $ticket->id ? ['The ticket for the docs is not made yet, so its number is an example.'] : [];
+        $notes = 0 === $ticket->id && AgentStep::Docs === $step ? ['The ticket for the docs is not made yet, so its number is an example.'] : [];
         $madeUp = static function (string $what, string $value) use ($ticket, &$notes): string {
             $notes[] = \sprintf('#%d has no %s now, so an example is shown.', $ticket->number, $what);
 
@@ -72,12 +72,12 @@ final readonly class Preview
         $best = null;
         $most = -1;
         foreach ($this->projects->tickets($projectId) as $row) {
-            if ((AgentStep::Docs === $step) !== ('docs' === $row['kind']) && \in_array($step, [AgentStep::Docs, AgentStep::Build], true)) {
+            if ($step->isAboutProject() !== ('docs' === $row['kind']) && ($step->isAboutProject() || AgentStep::Build === $step)) {
                 continue;
             }
             $state = TicketState::from((string) $row['state']);
             $score = match ($step) {
-                AgentStep::Docs => 1,
+                AgentStep::Docs, AgentStep::Epics => 1,
                 // The first one that waits is the next one to be built.
                 AgentStep::Build => TicketState::Waiting === $state && $most < 1 ? 1 : 0,
                 AgentStep::FixTests => (TicketState::FixingTests === $state ? 4 : 0) + ($row['test_fixes'] > 0 ? 2 : 0),
@@ -91,7 +91,7 @@ final readonly class Preview
             }
         }
 
-        if (null === $best && AgentStep::Docs === $step) {
+        if (null === $best && $step->isAboutProject()) {
             $project = $this->projects->find($projectId) ?? throw new CannotContinue(\sprintf('There is no project %d.', $projectId));
 
             return new Ticket(0, $projectId, 1, '', $project->repository, $project->folder, true, new TicketProgress(), null, null, null, isDocs: true);

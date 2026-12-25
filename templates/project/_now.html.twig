@@ -48,18 +48,24 @@
         <p class="notice good">{{ {pr: 'A PR is ready for your review.', epic: 'The epic is complete.', project: 'The project is complete.'}[stop.kind.value] }} <a id="to-review" href="{{ path('review', {project: project.id}) }}">See what to look at</a></p>
     {% endif %}
     {% for epic in queue.epics %}
-        {% set title %}{% if epic.number %}Epic {{ loop.index }} of {{ queue.epics|filter(e => e.number)|length }}: {% endif %}{{ epic.title }}{% endset %}
+        {% set title %}{% if epic.number %}Epic {{ epic.index }} of {{ queue.epics|filter(e => e.number)|length }}: {% endif %}{{ epic.title }}{% endset %}
+        {% set id = 'epic-' ~ (epic.number ?: 'none-' ~ loop.index) %}
         {% set count = epic.done ~ ' of ' ~ epic.tickets|length ~ ' tickets done' %}
-        {% if epic.complete %}
-            <details class="epic" id="epic-{{ epic.number }}">
+        {% if epic.tickets is empty %}
+            <section class="epic">
+                <h2 id="{{ id }}">{{ title }}</h2>
+                <p class="dim">No tickets yet. <a href="https://github.com/{{ project.repository.name }}/issues/{{ epic.number }}">Epic #{{ epic.number }}<span class="unseen"> on GitHub</span></a></p>
+            </section>
+        {% elseif epic.complete %}
+            <details class="epic" id="{{ id }}">
                 <summary><h2>{{ title }}</h2> <span class="dim">{{ count }}</span></summary>
                 {{ show.tickets(epic, project, zone) }}
             </details>
         {% else %}
             <section class="epic">
-                <h2 id="epic-{{ epic.number }}">{{ title }}</h2>
+                <h2 id="{{ id }}">{{ title }}</h2>
                 <p class="dim">{{ count }}</p>
-                <progress max="{{ epic.tickets|length }}" value="{{ epic.done }}" aria-labelledby="epic-{{ epic.number }}"></progress>
+                <progress max="{{ epic.tickets|length }}" value="{{ epic.done }}" aria-labelledby="{{ id }}"></progress>
                 {{ show.tickets(epic, project, zone) }}
             </section>
         {% endif %}

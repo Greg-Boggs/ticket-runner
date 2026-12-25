@@ -26,6 +26,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
@@ -314,6 +315,27 @@ final class ProjectControllerTest extends WebTestCase
         self::assertSame([], $go->get($project)->problems);
         self::assertResponseRedirects('/projects/1', 303);
         self::assertSame([['state' => 'skipped']], $this->database->select('SELECT state FROM ticket WHERE number = 5'));
+    }
+
+    public function testEpicsWithoutTicketsAreShownInBuildOrder(): void
+    {
+        $this->addShop();
+        $docs = $this->projects->addTicket(1, 1, 'Write the docs', null, true);
+        $this->database->run("UPDATE ticket SET state = 'done'");
+        $jobs = new JobStore($this->database, new MockClock());
+        $job = $jobs->start($docs, 'epics', 1, '', 'codex', 'some-model', null);
+        $this->client->request('GET', '/projects/1');
+        self::assertSelectorTextSame('.queue .about', 'Creating the epics, try 1');
+        self::assertSelectorTextSame('.queue .tag', 'Stopped');
+
+        $jobs->finish($job, 'completed', []);
+        $this->projects->addEpic(1, 11, 'Cart');
+        $this->projects->addEpic(1, 10, 'Catalog');
+        $this->projects->choose(1, [], [], []);
+        $page = $this->client->request('GET', '/projects/1');
+        self::assertSame(['Project docs', 'Epic 1 of 2: Catalog', 'Epic 2 of 2: Cart'], $page->filter('.epic h2')->each(static fn (Crawler $title): string => $title->text()));
+        self::assertSelectorTextContains('section.epic', 'No tickets yet.');
+        self::assertSelectorTextSame('.queue .tag', 'Done');
     }
 
     public function testAnEpicWithAStuckTicketIsNotComplete(): void

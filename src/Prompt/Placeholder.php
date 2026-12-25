@@ -32,6 +32,7 @@ enum Placeholder: string
 
         return match ($step) {
             AgentStep::Docs => [self::Plan, self::Ticket, ...$names],
+            AgentStep::Epics => [self::Repository, self::MainBranch, self::Plan],
             AgentStep::Build => [...$always, ...$names],
             AgentStep::FixTests => [self::Pr, self::TestLog, ...$always, ...$names, self::Commit],
             AgentStep::Review, AgentStep::FixConflict => [self::Pr, ...$always, ...$names, self::Commit],

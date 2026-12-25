@@ -132,10 +132,36 @@ final readonly class ProjectStore
                 );
             }
             $this->database->run(
-                'DELETE FROM epic WHERE project_id = :project AND NOT EXISTS (SELECT 1 FROM ticket t WHERE t.project_id = epic.project_id AND t.epic_number = epic.number)',
+                'DELETE FROM epic WHERE project_id = :project AND NOT EXISTS (SELECT 1 FROM ticket t WHERE t.project_id = epic.project_id AND t.epic_number = epic.number) AND NOT planned',
                 ['project' => $projectId],
             );
         });
+    }
+
+    /**
+     * Adds an epic that the app made from the docs.
+     */
+    public function addEpic(int $projectId, int $number, string $title): void
+    {
+        $this->database->run(
+            'INSERT INTO epic (project_id, number, title, planned) VALUES (:project, :number, :title, 1) ON CONFLICT DO UPDATE SET planned = 1',
+            ['project' => $projectId, 'number' => $number, 'title' => $title],
+        );
+    }
+
+    /**
+     * The epics that the app made from the docs. They were made in the order in which they have to be built.
+     *
+     * @return array<int, string> the titles, by number
+     */
+    public function plannedEpics(int $projectId): array
+    {
+        $epics = [];
+        foreach ($this->database->select('SELECT number, title FROM epic WHERE project_id = :project AND planned ORDER BY number', ['project' => $projectId]) as $row) {
+            $epics[(int) $row['number']] = (string) $row['title'];
+        }
+
+        return $epics;
     }
 
     public function plan(int $projectId): ?string

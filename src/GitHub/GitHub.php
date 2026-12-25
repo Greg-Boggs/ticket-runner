@@ -18,6 +18,9 @@ final readonly class GitHub
 {
     private const int TIME_LIMIT = 60;
 
+    /** The label that makes an issue an epic. */
+    public const string EPIC = 'epic';
+
     /** GitHub allows 65,536 characters. */
     private const int MAX_POST = 60_000;
 
@@ -110,7 +113,7 @@ final readonly class GitHub
                 foreach (self::rows($nodes) as $ticket) {
                     $labels = array_column(self::rows(self::map($ticket['labels'] ?? null)['nodes'] ?? null), 'name');
                     // A sub-issue can live in another repository, where this project has no folder to work in.
-                    if ('OPEN' === self::text($ticket, 'state') && !\in_array('epic', $labels, true) && self::home($ticket) === self::text($found, 'nameWithOwner')) {
+                    if ('OPEN' === self::text($ticket, 'state') && !\in_array(self::EPIC, $labels, true) && self::home($ticket) === self::text($found, 'nameWithOwner')) {
                         $tickets[] = new SubIssue(
                             self::int($ticket, 'number'),
                             self::text($ticket, 'title'),

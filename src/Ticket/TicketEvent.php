@@ -29,6 +29,9 @@ enum TicketEvent: string
     case ReviewFoundProblems = 'review_found_problems';
     case FindingsAnswered = 'findings_answered';
 
+    /** The docs are done, and an agent split the project into epics. */
+    case EpicsWritten = 'epics_written';
+
     case Merged = 'merged';
     case HeadMoved = 'head_moved';
     case Conflicted = 'conflicted';

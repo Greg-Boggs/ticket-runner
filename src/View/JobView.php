@@ -59,7 +59,7 @@ final readonly class JobView
             prompt: (string) $job['prompt'],
             outcome: null === $job['outcome'] ? null : self::words((string) $job['outcome']),
             result: self::result($result),
-            answer: isset($result['findings']) || isset($result['answers'])
+            answer: isset($result['findings']) || isset($result['answers']) || isset($result['epics'])
                 ? json_encode($result, \JSON_THROW_ON_ERROR | \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE)
                 : null,
             startedAt: $startedAt,
@@ -106,6 +106,9 @@ final readonly class JobView
                 1 => 'Found 1 problem.',
                 default => \sprintf('Found %d problems.', $count),
             };
+        }
+        if (\is_array($result['epics'] ?? null)) {
+            $lines[] = 1 === \count($result['epics']) ? 'Wrote 1 epic.' : \sprintf('Wrote %d epics.', \count($result['epics']));
         }
         if (\is_array($result['answers'] ?? null)) {
             $fixed = \count(array_filter($result['answers'], static fn (mixed $answer): bool => \is_array($answer) && true === ($answer['fixed'] ?? null)));

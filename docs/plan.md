@@ -14,7 +14,7 @@ The app decides what happens next. The LLM never does. An agent gets one job, do
 |---|---|---|
 | 1. Plan and research | You and an agent, in a normal T3 chat | You paste or pick the plan in the app |
 | 2. Write the docs | Agent | The docs PR has passed its tests and AI review |
-| 3. Create epics | Agent | The epics exist as GitHub issues |
+| 3. Create epics | Agent writes them, app makes the issues | The epics exist as GitHub issues with the label `epic` |
 | 4. Create tickets, one job per epic | Agent | Every epic has its tickets |
 | 5. Do the ticket and open a PR | Agent | One branch and one PR exist |
 | 6. Wait for GitHub tests | App | Tests pass. If they fail, an agent fixes them and the app waits again |
@@ -151,6 +151,12 @@ The app makes one GitHub issue for the docs and runs it like any other ticket: o
 
 The repository needs at least one commit, because there is nothing to branch from without one.
 
+## Creating the epics
+
+One agent reads the docs on `main` and returns the epics. It creates nothing itself. The app saves its answer, then makes one issue at a time, with the label `epic`, in build order. Each issue has a hidden mark in its text, so if the app stops halfway, it finds the issues that are there and makes only the rest.
+
+The job belongs to the ticket for the docs, so its chat is on that ticket's page. If the agent fails or finds nothing to build, the project stops and says so. Go then starts a new agent.
+
 ## What happens to a ticket
 
 | State | The app does | Next |
@@ -170,7 +176,8 @@ The repository needs at least one commit, because there is nothing to branch fro
 
 | Step | Result |
 |---|---|
-| Create epics, create tickets | List of issue numbers |
+| Create epics | The title and text of each epic, in build order |
+| Create tickets | List of issue numbers |
 | Write the docs, build | PR number, short summary, how to try it, anything left undone |
 | Fix tests | Fixed, or not caused by this PR, with a reason |
 | Review | List of findings, each with severity, file, and what is wrong. May be empty |
