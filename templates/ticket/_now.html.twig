@@ -5,21 +5,11 @@
 <p class="state{{ reason ? ' stuck' }}" data-say="#{{ ticket.number }} is {{ state }}">{{ state|capitalize }}{{ reason ? ': ' ~ reason }}</p>
 {% if reason and history and history[0].detail %}<p class="text">{{ history[0].detail }}</p>{% endif %}
 {% if reason %}
-    <form class="decide" action="{{ path('ticket_decide', {project: ticket.projectId, number: ticket.number}) }}" method="post">
-        <div class="field">
-            <label for="note">Note for the agent (optional)</label>
-            <textarea id="note" name="note" rows="4" maxlength="10000" aria-describedby="note-help"></textarea>
-            <p class="dim" id="note-help">If the agent asked a question, answer it here. The note only goes along with “Try again”.</p>
-        </div>
-        <div class="choices">
-            <button name="choice" value="retry">Try again</button>
-            <button class="quiet" name="choice" value="skip">Skip this ticket</button>
-            <button class="quiet" name="choice" value="done">I finished it myself, close the issue</button>
-        </div>
-    </form>
+    {{ include('ticket/_decide.html.twig', {project: ticket.projectId, number: ticket.number, rows: 4}) }}
 {% endif %}
 {% if idle %}<p class="notice">The runner is stopped, so nothing is happening. To carry on, run <code>ticket:run {{ ticket.projectId }} {{ ticket.number }}</code>.</p>{% endif %}
 <ul class="links">
+    <li><a href="{{ path('project', {project: ticket.projectId}) }}">All tickets</a></li>
     <li><a href="{{ github }}/issues/{{ ticket.number }}">Issue #{{ ticket.number }}</a></li>
     {% if ticket.prNumber %}<li><a href="{{ github }}/pull/{{ ticket.prNumber }}">PR #{{ ticket.prNumber }}</a></li>{% endif %}
 </ul>

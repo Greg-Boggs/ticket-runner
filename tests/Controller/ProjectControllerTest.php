@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace App\Tests\Controller;
 
 use App\Runner\Happening;
+use App\Runner\RunnerLock;
 use App\Storage\Database;
 use App\Storage\DataFolder;
+use App\Storage\JobStore;
 use App\Storage\ProjectStore;
 use App\Storage\TicketStore;
+use App\Ticket\StuckReason;
 use App\Ticket\TicketEvent;
 use App\Ticket\TicketProgress;
 use App\Ticket\TicketState;
@@ -139,7 +142,9 @@ final class ProjectControllerTest extends WebTestCase
         self::assertResponseRedirects('/projects/1', 303);
         self::assertSame([6, 9], $this->chosen($project));
         $this->client->request('GET', '/projects/1');
-        self::assertSame(['#5 Epic 5', '#8 Epic 8'], $this->client->getCrawler()->filter('h2')->each(static fn ($title): string => $title->text()));
+        self::assertSame(['Epic 1 of 2: Epic 5', 'Epic 2 of 2: Epic 8'], $this->client->getCrawler()->filter('h2')->each(static fn ($title): string => $title->text()));
+
+        self::assertSelectorTextContains('#now', 'Blocked by #4, other/repo#3');
 
         // Since then, #6 started, someone added #10 to the first epic, and #9 was closed.
         $tickets = new TicketStore($this->database, new MockClock());
@@ -179,6 +184,71 @@ final class ProjectControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(502);
         self::assertSelectorTextContains('.notice', 'No connection.');
         self::assertSame([6], $this->chosen($project));
+    }
+
+    public function testTheQueueScreen(): void
+    {
+        $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $clock = new MockClock('2027-01-01');
+        $tickets = new TicketStore($this->database, $clock);
+        $jobs = new JobStore($this->database, $clock);
+        foreach ([1 => 10, 2 => 10, 3 => 20, 4 => 20, 5 => 20, 6 => 20, 7 => 20] as $number => $epic) {
+            $this->projects->addTicket($project, $number, 'Ticket '.$number, $epic);
+        }
+        $this->database->run("INSERT INTO epic (project_id, number, title) VALUES (1, 10, 'Cart'), (1, 20, 'Checkout')");
+        $this->database->run("UPDATE ticket SET state = CASE number WHEN 2 THEN 'skipped' ELSE 'done' END, pr_number = 100 + number WHERE number < 4");
+        $this->database->run("UPDATE ticket SET state = 'fixing_tests', test_fixes = 2, pr_number = 104 WHERE number = 4");
+        $jobs->start((int) $this->projects->findTicket($project, 4), 'fix_tests', 5, 'Fix it.', 'codex', 'some-model', null);
+        $tickets->advance($tickets->get((int) $this->projects->findTicket($project, 5)), new TicketProgress(TicketState::Stuck, stuckReason: StuckReason::AgentAskedQuestion, stuckIn: TicketState::Building), new Happening(TicketEvent::AgentAskedQuestion, 'Which <b>one</b>?'));
+        $tickets->blockedBy((int) $this->projects->findTicket($project, 6), ['#3', '#5', 'Other/repo#9']);
+
+        $page = $this->client->request('GET', '/projects/1');
+
+        self::assertSame(['Epic 1 of 2: Cart', 'Epic 2 of 2: Checkout'], $page->filter('h2')->each(static fn ($title): string => $title->text()));
+        self::assertSelectorExists('details#epic-10:not([open])', 'An epic that is over is folded up.');
+        self::assertSelectorExists('section progress[max="5"][value="1"][aria-labelledby="epic-20"]');
+        $rows = $page->filter('section li')->each(static fn ($row): string => $row->text());
+        self::assertSame('Done #3 Ticket 3 PR #103', $rows[0]);
+        self::assertSame('Stopped #4 Ticket 4 Fixing tests, try 2 of 3 Open chat of #4 PR #104', $rows[1]);
+        self::assertStringStartsWith('Stuck #5 Ticket 5 Agent asked question Which <b>one</b>? Note for the agent', $rows[2]);
+        self::assertSame(3, $page->filter('section li')->eq(2)->filter('button[name=choice]')->count());
+        self::assertSame('Waiting #6 Ticket 6 Blocked by #5, Other/repo#9', $rows[3], 'A blocker that is done here is not one any more.');
+        self::assertSame('Waiting #7 Ticket 7', $rows[4]);
+        self::assertSelectorTextContains('#now .notice', 'queue:run 1');
+        self::assertSelectorExists('[data-say="#4: Fixing tests, try 2 of 3"]');
+
+        $lock = new RunnerLock(new DataFolder($this->folder.'/data'));
+        $lock->acquire();
+        $page = $this->client->request('GET', '/projects/1/now');
+        $lock->release();
+        self::assertStringStartsWith('Running #4', $page->filter('section li')->eq(1)->text());
+        self::assertSelectorNotExists('.notice');
+
+        $this->fake('gh', ['out' => []]);
+        $this->client->request('GET', '/projects/1');
+        $this->client->submitForm('skip-5');
+        self::assertResponseRedirects('/projects/1', 303);
+        self::assertSame([['state' => 'skipped']], $this->database->select('SELECT state FROM ticket WHERE number = 5'));
+    }
+
+    public function testAnEpicWithAStuckTicketIsNotComplete(): void
+    {
+        $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        foreach ([1, 2, 3, 4] as $number) {
+            $this->projects->addTicket($project, $number, 'Ticket '.$number, 10);
+        }
+        $this->database->run("UPDATE ticket SET state = 'done'");
+        $this->client->request('GET', '/projects/1/now');
+        self::assertSelectorTextSame('.state', 'Every ticket is done or skipped.');
+
+        $tickets = new TicketStore($this->database, new MockClock());
+        $this->database->run("UPDATE ticket SET state = 'building' WHERE number < 4");
+        foreach ([1, 2, 3] as $number) {
+            $tickets->advance($tickets->get((int) $this->projects->findTicket($project, $number)), new TicketProgress(TicketState::Stuck, stuckReason: StuckReason::AgentFailed, stuckIn: TicketState::Building), new Happening(TicketEvent::AgentFailed));
+        }
+        $this->client->request('GET', '/projects/1/now');
+        self::assertSelectorNotExists('details.epic');
+        self::assertSelectorTextContains('.notice', 'Decide on #1, #2, #3 first.');
     }
 
     public function testAnotherWebsiteCannotSendAForm(): void

@@ -81,6 +81,14 @@ final readonly class TicketStore
         );
     }
 
+    /**
+     * @param list<string> $blockers what blocks the ticket on GitHub now
+     */
+    public function blockedBy(int $id, array $blockers): void
+    {
+        $this->database->run('UPDATE ticket SET blocked_by = :blockers WHERE id = :id', ['blockers' => json_encode($blockers, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES), 'id' => $id]);
+    }
+
     public function labelled(Ticket $ticket, bool $labelled): void
     {
         $this->database->run('UPDATE ticket SET labelled = :labelled WHERE id = :id', ['labelled' => $labelled, 'id' => $ticket->id]);

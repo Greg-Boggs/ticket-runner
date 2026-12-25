@@ -10,8 +10,10 @@ const state = () => now.querySelector('[data-say]')?.dataset.say;
 function show(html) {
     const before = state();
     const open = [...now.querySelectorAll('details[open]')].map(details => details.id);
-    const focused = now.contains(document.activeElement) ? document.activeElement.closest('[href], details, textarea, button') : null;
-    const find = focused?.id ? `#${focused.id}${focused.matches('details') ? ' > summary' : ''}` : focused?.value ? `button[value="${focused.value}"]` : focused && `[href="${CSS.escape(focused.getAttribute('href'))}"]`;
+    const focused = now.contains(document.activeElement) ? document.activeElement.closest('[id], [href], details') : null;
+    const find = !focused || focused === now ? null
+        : focused.id ? `#${focused.id}${focused.matches('details') ? ' > summary' : ''}`
+        : `[href="${CSS.escape(focused.getAttribute('href'))}"]`;
 
     const typed = [...now.querySelectorAll('textarea')].map(({ id, value, selectionStart, selectionEnd }) => ({ id, value, selectionStart, selectionEnd }));
 

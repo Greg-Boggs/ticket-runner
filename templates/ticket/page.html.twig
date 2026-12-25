@@ -5,9 +5,5 @@
 {% block scripts %}<script src="/now.js" type="module"></script>{% endblock %}
 
 {% block body %}
-    <p id="lost" class="notice" role="alert" hidden>Ticket Runner is not answering. This page may be out of date. It keeps trying.</p>
-    <p id="said" class="unseen" role="status"></p>
-    <div id="now" data-from="{{ path('ticket_now', {project: ticket.projectId, number: ticket.number}) }}">
-        {{ include('ticket/_now.html.twig') }}
-    </div>
+    {{ include('_live.html.twig', {template: 'ticket/_now.html.twig', from: path('ticket_now', {project: ticket.projectId, number: ticket.number})}) }}
 {% endblock %}

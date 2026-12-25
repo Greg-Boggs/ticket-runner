@@ -53,6 +53,19 @@ legend { padding: 0 .4rem; font-weight: 650; overflow-wrap: anywhere; }
 .tick label { display: inline-block; min-height: 3rem; padding: .75rem 0; overflow-wrap: anywhere; }
 .tick div label { min-height: 0; padding-bottom: 0; }
 button, .button { display: inline-block; min-height: 3rem; margin: .5rem 0; padding: .65rem 1.1rem; border: 1px solid var(--go); border-radius: 4px; background: var(--go); color: var(--bg); text-decoration: none; cursor: pointer; }
-button.quiet { background: none; color: var(--go); }
+button.quiet, .button.quiet { background: none; color: var(--go); }
 button:disabled { opacity: .6; cursor: default; }
+.epic { margin-top: 1.75rem; }
+.epic h2 { margin: 0; }
+summary h2 { display: inline; }
+progress { width: 100%; accent-color: var(--go); }
+.queue li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .25rem .75rem; }
+.queue .what { flex: 1 1 15rem; min-width: 0; }
+.queue .open { display: flex; flex-wrap: wrap; gap: .5rem; }
+.queue .open .button { margin: 0; }
+.queue .decide { flex-basis: 100%; }
+.queue .decide .field { margin: .25rem 0; }
+.tag { flex: none; width: 5rem; color: var(--dim); }
+.tag.running { color: var(--go); font-weight: 650; }
+.tag.stuck, .tag.yours, .tag.stopped { color: var(--warn); font-weight: 650; }
 [hidden] { display: none; }

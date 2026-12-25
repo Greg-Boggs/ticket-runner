@@ -94,7 +94,7 @@ final readonly class ProjectStore
     public function tickets(int $projectId): array
     {
         return $this->database->select(
-            'SELECT t.id, t.number, t.title, t.state, t.stuck_reason, t.epic_number, e.title AS epic_title, NOT ('.self::NOT_STARTED.') AS started
+            'SELECT t.id, t.number, t.title, t.state, t.stuck_reason, t.test_fixes, t.conflict_fixes, t.pr_number, t.blocked_by, t.epic_number, e.title AS epic_title, NOT ('.self::NOT_STARTED.') AS started
              FROM ticket t LEFT JOIN epic e ON e.project_id = t.project_id AND e.number = t.epic_number
              WHERE t.project_id = :project ORDER BY t.epic_number IS NULL, t.epic_number, t.position',
             ['project' => $projectId],
@@ -116,14 +116,11 @@ final readonly class ProjectStore
             }
             foreach ($epics as $epic) {
                 foreach ($epic->tickets as $ticket) {
-                    if (null !== $this->findTicket($projectId, $ticket->number)) {
-                        $this->database->run(
-                            'UPDATE ticket SET title = :title, epic_number = :epic WHERE project_id = :project AND number = :number',
-                            ['title' => $ticket->title, 'epic' => $epic->number, 'project' => $projectId, 'number' => $ticket->number],
-                        );
-                    } elseif (\in_array($ticket->number, $shown, true) && \in_array($ticket->number, $ticked, true)) {
+                    $values = ['blockers' => json_encode($ticket->openBlockers, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES), 'title' => $ticket->title, 'epic' => $epic->number, 'project' => $projectId, 'number' => $ticket->number];
+                    if (null === $this->findTicket($projectId, $ticket->number) && \in_array($ticket->number, $shown, true) && \in_array($ticket->number, $ticked, true)) {
                         $this->addTicket($projectId, $ticket->number, $ticket->title, $epic->number);
                     }
+                    $this->database->run('UPDATE ticket SET title = :title, epic_number = :epic, blocked_by = :blockers WHERE project_id = :project AND number = :number', $values);
                 }
                 $this->database->run(
                     'INSERT INTO epic (project_id, number, title) VALUES (:project, :number, :title) ON CONFLICT DO UPDATE SET title = excluded.title',

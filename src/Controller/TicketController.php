@@ -107,6 +107,10 @@ final class TicketController extends AbstractController
             }
         }
 
+        if ($request->request->getBoolean('to_queue')) {
+            return $this->redirectToRoute('project', ['project' => $project], Response::HTTP_SEE_OTHER);
+        }
+
         return $this->redirectToRoute('ticket', ['project' => $project, 'number' => $number], Response::HTTP_SEE_OTHER);
     }
 

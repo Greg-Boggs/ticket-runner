@@ -90,6 +90,7 @@ final readonly class QueueRunner
                     continue;
                 }
                 $issue = $this->gitHub->issue($repository, (int) $row['number']);
+                $this->tickets->blockedBy((int) $row['id'], $issue->openBlockers);
                 if (!$issue->isOpen) {
                     $closed[] = $issue->number;
                 } elseif ([] === $issue->openBlockers) {

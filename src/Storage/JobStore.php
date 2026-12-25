@@ -132,6 +132,21 @@ final readonly class JobStore
     }
 
     /**
+     * The last job of each ticket in a project.
+     *
+     * @return array<int, array<string, scalar|null>> by the ticket's id
+     */
+    public function latest(int $projectId): array
+    {
+        $jobs = [];
+        foreach ($this->database->select('SELECT * FROM job WHERE id IN (SELECT MAX(j.id) FROM job j JOIN ticket t ON t.id = j.ticket_id WHERE t.project_id = :project GROUP BY t.id)', ['project' => $projectId]) as $job) {
+            $jobs[(int) $job['ticket_id']] = $job;
+        }
+
+        return $jobs;
+    }
+
+    /**
      * @param array<string, scalar|null> $values
      */
     private function changeOpenJob(string $sql, array $values): void

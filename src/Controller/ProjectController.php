@@ -6,10 +6,12 @@ namespace App\Controller;
 
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
+use App\LocalTimeZone;
 use App\Project\InvalidProject;
 use App\Project\NewProject;
 use App\Project\Project;
 use App\Storage\ProjectStore;
+use App\View\QueueView;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -17,7 +19,7 @@ use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\Routing\Attribute\Route;
 
 /**
- * Adds projects, and chooses which of their tickets to work on.
+ * Adds projects, chooses which of their tickets to work on, and shows how far they are.
  */
 #[Route('/projects', name: 'project')]
 final class ProjectController extends AbstractController
@@ -25,6 +27,7 @@ final class ProjectController extends AbstractController
     public function __construct(
         private readonly ProjectStore $projects,
         private readonly GitHub $gitHub,
+        private readonly QueueView $queue,
     ) {
     }
 
@@ -63,7 +66,16 @@ final class ProjectController extends AbstractController
     #[Route('/{project<\d+>}', name: '', methods: ['GET'])]
     public function page(int $project): Response
     {
-        return $this->render('project/page.html.twig', ['project' => $this->project($project), 'epics' => $this->chosen($project)]);
+        return $this->render('project/page.html.twig', $this->data($project));
+    }
+
+    /**
+     * The part of the page that changes. The page asks for it every 2 seconds.
+     */
+    #[Route('/{project<\d+>}/now', name: '_now', methods: ['GET'])]
+    public function now(int $project): Response
+    {
+        return $this->render('project/_now.html.twig', $this->data($project));
     }
 
     #[Route('/{project<\d+>}/tickets', name: '_choose', methods: ['GET', 'POST'])]
@@ -110,18 +122,11 @@ final class ProjectController extends AbstractController
     }
 
     /**
-     * @return list<array{title: string, tickets: list<array<string, scalar|null>>}>
+     * @return array<string, mixed>
      */
-    private function chosen(int $project): array
+    private function data(int $project): array
     {
-        $epics = [];
-        foreach ($this->projects->tickets($project) as $row) {
-            $number = (int) $row['epic_number'];
-            $epics[$number] ??= ['title' => 0 === $number ? 'No epic' : trim(\sprintf('#%d %s', $number, $row['epic_title'])), 'tickets' => []];
-            $epics[$number]['tickets'][] = $row;
-        }
-
-        return array_values($epics);
+        return ['project' => $this->project($project), 'queue' => $this->queue->of($project), 'zone' => LocalTimeZone::get()];
     }
 
     /**
