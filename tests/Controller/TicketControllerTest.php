@@ -80,6 +80,7 @@ final class TicketControllerTest extends WebTestCase
         $page = $this->client->request('GET', '/projects/1/tickets/289');
 
         self::assertResponseIsSuccessful();
+        self::assertCount(2, $page->filter('.job')->selectLink('PR #351'));
         self::assertSelectorTextSame('h1', '#289 Fix '.self::BAD);
         self::assertSame('https://github.com/example/shop/pull/351', $page->selectLink('PR #351')->link()->getUri());
         self::assertCount(1, $page->selectLink('Open chat of review, try 2'));
@@ -171,6 +172,42 @@ final class TicketControllerTest extends WebTestCase
         $this->client->request('GET', '/projects/1/tickets/289');
         self::assertSelectorTextContains('.job strong', 'Waiting for a usage limit until');
         self::assertSelectorExists('.job time[datetime="2027-01-01T03:00:00+00:00"]');
+    }
+
+    public function testTheHistoryOfAFinishedTicketStays(): void
+    {
+        $this->advance(TicketEvent::Started, TicketState::Building);
+        $jobs = new JobStore($this->database, $this->clock);
+        $build = $jobs->start($this->ticket, 'build', 1, "Do it.\n\nAll of it.", 'codex', 'some-model', 'high');
+        $this->clock->sleep(60);
+        $jobs->pause($build, 1, $this->clock->now(), null);
+        $this->clock->sleep(2 * 3600);
+        $jobs->unpause($build, 2 * 3600);
+        $this->clock->sleep(3600 + 4 * 60);
+        $jobs->finish($build, 'completed', ['pr' => 351, 'summary' => 'Did it.', 'undone' => '']);
+        $this->advance(TicketEvent::PrOpened, TicketState::Reviewing, pr: 351);
+        $review = $jobs->start($this->ticket, 'review', 1, 'Review it.', 'claudeAgent', 'other-model', null);
+        $this->clock->sleep(42);
+        $jobs->finish($review, 'completed', ['findings' => [['severity' => 'high', 'file' => 'a.php', 'problem' => 'It is “wrong”.']]]);
+        $limited = $jobs->start($this->ticket, 'review', 2, 'Review it.', 'claudeAgent', 'other-model', null);
+        $jobs->pause($limited, 1, $this->clock->now(), null);
+        $this->clock->sleep(600);
+        $jobs->finish($limited, 'usage_limit', ['message' => 'It has not carried on.']);
+        $this->advance(TicketEvent::Merged, TicketState::Done);
+
+        // Nothing but the app's own data is there: no project folder, no worktree, no T3 and no GitHub.
+        self::ensureKernelShutdown();
+        $page = $this->client->request('GET', '/projects/1/tickets/289');
+
+        $job = static fn (int $at): string => $page->filter('.job')->eq($at)->text();
+        self::assertStringContainsString('Took 0 s, and waited 10 min for a usage limit', $job(0));
+        self::assertStringContainsString('Usage limit It has not carried on.', $job(0));
+        self::assertStringContainsString('Took 42 s', $job(1));
+        self::assertStringContainsString('Found 1 problem.', $job(1));
+        self::assertStringContainsString('It is “wrong”.', $page->filter('#answer-'.$review)->text());
+        self::assertStringContainsString('Build, try 1 codex, some-model, high effort.', $job(2));
+        self::assertStringContainsString('Took 1 h 5 min, and waited 2 h 0 min for a usage limit', $job(2));
+        self::assertSame("Do it.\n\nAll of it.", $page->filter('#prompt-'.$build.' pre')->text(normalizeWhitespace: false));
     }
 
     public function testTheChatOpensWhileTheAgentIsStillWorking(): void

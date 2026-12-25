@@ -11,6 +11,8 @@ final readonly class JobView
 {
     /**
      * @param list<string> $result what came of it, one paragraph each
+     * @param string|null  $answer everything the agent returned, if the result leaves some of it out
+     * @param string|null  $took   without the time it waited for a usage limit
      */
     private function __construct(
         public int $id,
@@ -22,8 +24,11 @@ final readonly class JobView
         public string $prompt,
         public ?string $outcome,
         public array $result,
+        public ?string $answer,
         public \DateTimeImmutable $startedAt,
         public ?\DateTimeImmutable $endedAt,
+        public ?string $took,
+        public ?string $waited,
         public bool $hasChat,
         public bool $isLimited,
         public ?\DateTimeImmutable $limitResetsAt,
@@ -35,6 +40,15 @@ final readonly class JobView
      */
     public static function from(array $job): self
     {
+        $result = (array) json_decode((string) $job['result'], true);
+        $startedAt = new \DateTimeImmutable((string) $job['started_at']);
+        $endedAt = null === $job['ended_at'] ? null : new \DateTimeImmutable((string) $job['ended_at']);
+        $waited = (int) $job['paused_seconds'];
+        if (null !== $endedAt && null !== $job['limited_at']) {
+            // The app gave up while the agent was still limited.
+            $waited += $endedAt->getTimestamp() - (new \DateTimeImmutable((string) $job['limited_at']))->getTimestamp();
+        }
+
         return new self(
             id: (int) $job['id'],
             step: self::words((string) $job['step']),
@@ -44,12 +58,17 @@ final readonly class JobView
             effort: null === $job['effort'] ? null : (string) $job['effort'],
             prompt: (string) $job['prompt'],
             outcome: null === $job['outcome'] ? null : self::words((string) $job['outcome']),
-            result: self::result((array) json_decode((string) $job['result'], true)),
-            startedAt: new \DateTimeImmutable((string) $job['started_at']),
-            endedAt: null === $job['ended_at'] ? null : new \DateTimeImmutable((string) $job['ended_at']),
+            result: self::result($result),
+            answer: isset($result['findings']) || isset($result['answers'])
+                ? json_encode($result, \JSON_THROW_ON_ERROR | \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE)
+                : null,
+            startedAt: $startedAt,
+            endedAt: $endedAt,
+            took: null === $endedAt ? null : self::duration(max(0, $endedAt->getTimestamp() - $startedAt->getTimestamp() - $waited)),
+            waited: 0 === $waited ? null : self::duration($waited),
             // A job that ended without a thread never reached an agent.
             hasChat: null !== $job['thread'] || null === $job['ended_at'],
-            isLimited: null !== $job['limited_at'],
+            isLimited: null !== $job['limited_at'] && null === $endedAt,
             limitResetsAt: null === $job['limit_resets_at'] ? null : new \DateTimeImmutable((string) $job['limit_resets_at']),
         );
     }
@@ -57,6 +76,15 @@ final readonly class JobView
     public static function words(string $value): string
     {
         return str_replace('_', ' ', $value);
+    }
+
+    private static function duration(int $seconds): string
+    {
+        return match (true) {
+            $seconds < 60 => $seconds.' s',
+            $seconds < 3600 => intdiv($seconds, 60).' min',
+            default => intdiv($seconds, 3600).' h '.intdiv($seconds % 3600, 60).' min',
+        };
     }
 
     /**
