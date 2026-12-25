@@ -5,7 +5,7 @@ on:
   push:
     tags: ['v*']
   pull_request:
-    paths: ['packaging/**', '.github/workflows/release.yml', 'composer.lock']
+    paths: ['packaging/**', 'install.sh', '.github/workflows/release.yml', 'composer.lock']
   workflow_dispatch:
 permissions:
   contents: read

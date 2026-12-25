@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks a built program the way a new user meets it: on a system without PHP, and with the oldest glibc it supports.
+# Checks a built program the way a new user meets it: installed with install.sh, on a system without PHP, and with the
+# oldest glibc it supports. The checksum has to be next to the program.
 #
 #   packaging/smoke-test.sh <program> <version>
 set -euo pipefail
@@ -8,10 +9,15 @@ program=$(realpath "${1:?Give the program}")
 version=${2:?Give the version it must have}
 
 docker run --rm --init --user 1000:1000 -e HOME=/tmp/home -e VERSION="${version#v}" -e APP_ENV=dev \
-    -v "$program:/usr/local/bin/ticket-runner:ro" -i almalinux:8 bash -euo pipefail <<'CONTAINER'
+    -v "$(dirname "$program"):/releases/v${version#v}:ro" -v "$(realpath "$(dirname "$0")/../install.sh"):/install.sh:ro" \
+    -e TICKET_RUNNER_DOWNLOADS=file:///releases -i almalinux:8 bash -euo pipefail <<'CONTAINER'
 fail() { echo "FAILED: $*" >&2; exit 1; }
 mkdir "$HOME"
 cd "$HOME"
+
+! command -v php || fail 'this system has PHP, so it proves nothing'
+sh /install.sh --version "$VERSION" || fail 'it does not install'
+export PATH="$HOME/.local/bin:$PATH"
 
 said=$(ticket-runner --version)
 [ "$said" = "Ticket Runner $VERSION" ] || fail "--version said \"$said\""
@@ -47,9 +53,18 @@ runs_once || fail 'the runner is not started again'
 
 [[ $(ticket-runner) == *'already running at http://127.0.0.1:47800' ]] || fail 'a second copy does not say where the first one is'
 
+# There is no systemd here, so this only shows that the service would start the right program.
+mkdir "$HOME/stub"
+printf '#!/bin/sh\n' > "$HOME/stub/systemctl"
+chmod +x "$HOME/stub/systemctl"
+PATH="$HOME/stub:$PATH" ticket-runner autostart on > /dev/null || fail 'it cannot be set to start at login'
+grep -q "^ExecStart=\"$HOME/.local/bin/ticket-runner\" serve" "$HOME/.config/systemd/user/ticket-runner.service" || fail 'the service starts something else'
+
 kill -INT $server
 wait $server || fail 'it does not stop cleanly'
 ! cat /proc/[0-9]*/comm 2> /dev/null | grep -q '^ticket-runner' || fail 'a process is left'
-find "$HOME" -maxdepth 4 -not -path '*/frankenphp_*/*'
+
+PATH="$HOME/stub:$PATH" sh /install.sh --uninstall
+[ ! -e "$HOME/.local/bin/ticket-runner" ] && [ -f "$HOME/.local/share/ticket-runner/ticket-runner.sqlite" ] || fail 'uninstalling is wrong'
 echo "Ticket Runner $VERSION works."
 CONTAINER

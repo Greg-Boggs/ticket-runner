@@ -6,6 +6,30 @@ Code decides the order of the steps. The AI only does the work inside each one. 
 
 Status: early development. It can write a project's docs, epics and tickets from your plan. It then works through them, or through tickets you choose, one at a time, from issue to merged PR. You start and pause it from your browser. See the [plan](docs/plan.md), the [wireframe](docs/wireframe.html) and the [tickets](https://github.com/Greg-Boggs/ticket-runner/issues).
 
+## Install
+
+You need Linux on an x86_64 computer, [T3 Code](https://t3.codes) and the [GitHub command](https://cli.github.com), signed in. You do not need PHP or administrator rights.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Greg-Boggs/ticket-runner/main/install.sh | sh
+ticket-runner
+```
+
+It checks the download and puts one program in `~/.local/bin`. Then `ticket-runner` prints the address to open in your browser. If something is missing or not signed in, the page says so.
+
+To start it each time you log in, or to stop doing that:
+
+```sh
+ticket-runner autostart on
+ticket-runner autostart off
+```
+
+To remove it, stop it first. Your projects and settings stay in `~/.local/share/ticket-runner`, unless you add `--data` at the end.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Greg-Boggs/ticket-runner/main/install.sh | sh -s -- --uninstall
+```
+
 ## Development
 
 You need [DDEV](https://ddev.com). It is only used for development.
