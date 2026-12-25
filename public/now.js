@@ -4,6 +4,7 @@ const lost = document.getElementById('lost');
 const said = document.getElementById('said');
 const shown = new Map();
 let timer = 0;
+let turn = 0;
 
 const state = () => now.querySelector('[data-say]')?.dataset.say;
 
@@ -16,8 +17,8 @@ function show(html) {
         const name = next.dataset.part;
         const part = now.querySelector(`[data-part="${name}"]`);
         const text = next.outerHTML;
-        // Replacing an open menu would close it. It can wait until you are done with it.
-        if (!part || shown.get(name) === text || part.contains(document.activeElement) && document.activeElement.matches('select')) {
+        // Replacing an open menu would close it, and replacing a row would drop it. It can wait until you are done with it.
+        if (!part || shown.get(name) === text || part.querySelector('.dragged') || part.contains(document.activeElement) && document.activeElement.matches('select')) {
             continue;
         }
         shown.set(name, text);
@@ -63,8 +64,19 @@ function say() {
     }
 }
 
+// Shows an answer to something you did. A question that was already on its way would bring back how it was before.
+export function take(html) {
+    ++turn;
+    show(html);
+}
+
+export function tell(text) {
+    said.textContent = text;
+}
+
 async function check() {
     clearTimeout(timer);
+    const mine = turn;
     if (document.hidden) {
         return;
     }
@@ -73,7 +85,10 @@ async function check() {
         if (!answer.ok) {
             throw new Error(answer.statusText);
         }
-        show(await answer.text());
+        const html = await answer.text();
+        if (mine === turn) {
+            show(html);
+        }
         lost.hidden = true;
     } catch {
         lost.hidden = false;

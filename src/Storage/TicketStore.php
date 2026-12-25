@@ -82,6 +82,16 @@ final readonly class TicketStore
     }
 
     /**
+     * @param array<int, int> $positions by the ticket's id
+     */
+    public function place(array $positions): void
+    {
+        foreach ($positions as $id => $position) {
+            $this->database->run('UPDATE ticket SET position = :position WHERE id = :id', ['id' => $id, 'position' => $position]);
+        }
+    }
+
+    /**
      * @param list<string> $blockers what blocks the ticket on GitHub now
      */
     public function blockedBy(int $id, array $blockers): void

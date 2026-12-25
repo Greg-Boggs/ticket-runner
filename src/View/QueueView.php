@@ -60,12 +60,39 @@ final readonly class QueueView
             }
         }
 
+        foreach ($epics as &$epic) {
+            $epic['tickets'] = self::withMoves($epic['tickets']);
+        }
+        unset($epic);
+
         return [
             'epics' => array_values($epics),
             'isAlive' => $isAlive,
             'isRunning' => $isRunning,
             'now' => '' === $now ? \sprintf('%d of %d tickets done', \count($done), \count($rows)) : $now,
         ];
+    }
+
+    /**
+     * Says for each waiting ticket which one it would go in front of if you moved it one place. 0 is the end, null is no move.
+     *
+     * @param list<array<string, mixed>> $tickets
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function withMoves(array $tickets): array
+    {
+        $waiting = array_keys(array_filter($tickets, static fn (array $ticket): bool => TicketState::Waiting->value === $ticket['tag']));
+        foreach ($waiting as $at => $key) {
+            if (\count($waiting) > 1) {
+                $tickets[$key]['move'] = [
+                    'up' => 0 === $at ? null : $tickets[$waiting[$at - 1]]['number'],
+                    'down' => !isset($waiting[$at + 1]) ? null : (isset($waiting[$at + 2]) ? $tickets[$waiting[$at + 2]]['number'] : 0),
+                ];
+            }
+        }
+
+        return $tickets;
     }
 
     /**
