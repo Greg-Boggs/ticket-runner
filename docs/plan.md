@@ -76,7 +76,9 @@ The wireframe shows all three. The line at the top lets you jump to any point in
 
 ### Setup
 
-You choose the repository, then paste a plan or pick a file. Below that is the list of steps. Click a step to edit its prompt in a text box, choose the provider and model, and set its time limit.
+You choose the repository, then paste a plan or pick a file. Below that is the list of steps. Click a step to edit its prompt in a text box and set its time limit.
+
+**You choose the agent for each step, on this screen.** Each step has three menus: agent, model and effort. The list of steps shows every choice at a glance, and one button copies a choice to every step. The menus offer what your T3 has available, so nothing is hard-coded to Claude or Codex. You can change a choice while the queue runs, and it applies from the next job. The steps that fix tests and fix the review carry on in the chat that built the ticket, so they start as "same as Do the ticket".
 
 Every step starts with a working prompt. Buttons above the text box insert the ticket, PR, test log or review findings, so you never have to remember placeholder names. A preview shows the exact text the agent will get, filled in with a real ticket.
 
@@ -225,12 +227,13 @@ I have read the help text for these commands and looked at the data they return.
 5. Does T3 have to be open on the desktop, or can its background service run the queue alone?
 6. Can we build a small PHP and Symfony test app into a single program that serves a page, opens SQLite and runs `t3` and `gh`? The tools to try are FrankenPHP and static-php-cli.
 
-## Open decisions
+## Decisions
 
-I picked a default for each of these. Tell me which ones are wrong.
+Nothing is open. Settled so far:
 
-1. **Name and location.** Ticket Runner, as its own repository.
-2. **Symfony.** The alternative is plain PHP with a few packages.
-3. **Claude builds, Codex reviews.** You can change either one per step.
-
-Settled so far: GPL 3 license, a local web app instead of a T3 fork, an installable app with PHP built in, DDEV for development only, and a Go button with three stopping points: PR, epic and project.
+- The name is Ticket Runner, in its own public repository, under the GPL 3 license.
+- It is a local web app, not a T3 fork.
+- It is built with Symfony. DDEV is for development only.
+- It installs as a single program with PHP built in.
+- The Go button has three stopping points: PR, epic and project.
+- You choose the agent, model and effort for each step. Claude building and Codex reviewing is only the starting choice.
