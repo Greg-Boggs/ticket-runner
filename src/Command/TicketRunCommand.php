@@ -12,9 +12,12 @@ use App\Runner\RunnerLock;
 use App\Runner\Ticket;
 use App\Runner\TicketRunner;
 use App\Storage\ProjectStore;
+use App\T3\T3Exception;
+use App\Ticket\TicketState;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
+use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
@@ -34,6 +37,7 @@ final readonly class TicketRunCommand
         SymfonyStyle $io,
         #[Argument('The project number')] int $project,
         #[Argument('The issue number on GitHub')] int $issue,
+        #[Option('Merge the PR if it is ready for you')] bool $merge = false,
     ): int {
         try {
             $this->lock->acquire();
@@ -44,8 +48,8 @@ final readonly class TicketRunCommand
             }
             $ticket = $this->runner->run($id, function (Ticket $ticket) use ($io): void {
                 $io->writeln(\sprintf('%s  #%d is %s', $this->clock->now()->format('H:i:s'), $ticket->number, str_replace('_', ' ', $ticket->progress->state->value)));
-            });
-        } catch (CannotContinue|GitHubException|GitException $e) {
+            }, $merge);
+        } catch (CannotContinue|GitHubException|GitException|T3Exception $e) {
             $io->error($e->getMessage());
 
             return Command::FAILURE;
@@ -59,7 +63,10 @@ final readonly class TicketRunCommand
 
             return Command::FAILURE;
         }
-        $io->success(\sprintf('#%d is %s. That is as far as the app can take it for now.', $ticket->number, str_replace('_', ' ', $ticket->progress->state->value)));
+        $io->success(match ($ticket->progress->state) {
+            TicketState::ReadyForYou => \sprintf('#%d is ready for you. Look at PR #%d, then run this again with --merge.', $ticket->number, $ticket->prNumber ?? 0),
+            default => \sprintf('#%d is %s.', $ticket->number, str_replace('_', ' ', $ticket->progress->state->value)),
+        });
 
         return Command::SUCCESS;
     }

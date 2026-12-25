@@ -62,6 +62,7 @@ final class TicketMachineTest extends TestCase
         yield 'tests never finish' => [State::Testing, Event::TestsNeverFinished, StuckReason::TestsNeverFinished];
         yield 'no tests' => [State::Testing, Event::NoTestsFound, StuckReason::NoTests];
         yield 'not our failure' => [State::FixingTests, Event::FailureNotOurs, StuckReason::FailureNotOurs];
+        yield 'PR closed before the merge' => [State::Merging, Event::PrMissing, StuckReason::PrMissing];
         yield 'merge refused' => [State::Merging, Event::MergeRefused, StuckReason::MergeRefused];
         foreach ([State::Building, State::FixingTests, State::Reviewing, State::FixingReview, State::FixingConflict] as $state) {
             yield $state->value.' asks' => [$state, Event::AgentAskedQuestion, StuckReason::AgentAskedQuestion];

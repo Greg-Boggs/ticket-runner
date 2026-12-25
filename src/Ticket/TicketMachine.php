@@ -61,6 +61,7 @@ final class TicketMachine
                 TicketEvent::HeadMoved => $this->enter($now, TicketState::Testing),
                 TicketEvent::Conflicted => $this->fixConflict($now, $rules),
                 TicketEvent::MergeRefused => $this->stuck($now, StuckReason::MergeRefused),
+                TicketEvent::PrMissing => $this->stuck($now, StuckReason::PrMissing),
                 default => throw new InvalidTransition($now->state, $event),
             },
             TicketState::FixingConflict => match ($event) {

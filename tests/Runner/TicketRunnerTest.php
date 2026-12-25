@@ -11,8 +11,10 @@ use App\Runner\AgentWork;
 use App\Runner\BuildStep;
 use App\Runner\CannotContinue;
 use App\Runner\Finding;
+use App\Runner\FixConflictStep;
 use App\Runner\FixReviewStep;
 use App\Runner\FixTestsStep;
+use App\Runner\MergeStep;
 use App\Runner\PullRequests;
 use App\Runner\ReviewStep;
 use App\Runner\RunnerLock;
@@ -20,6 +22,7 @@ use App\Runner\StepSetting;
 use App\Runner\TestStep;
 use App\Runner\Ticket;
 use App\Runner\TicketRunner;
+use App\Runner\Worktrees;
 use App\Storage\Database;
 use App\Storage\DataFolder;
 use App\Storage\FindingStore;
@@ -337,6 +340,103 @@ final class TicketRunnerTest extends TestCase
         self::assertSame(TicketState::ReadyForYou, $this->work(until: null)->progress->state);
     }
 
+    public function testYourApprovalMergesClosesAndCleansUp(): void
+    {
+        $this->ready();
+        $clean = $this->worktree('ticket/289', 'mcp:1');
+        $dirty = $this->worktree('review/289-1', 'mcp:2');
+        file_put_contents($dirty.'/notes.txt', 'not saved anywhere else');
+        $this->gh(self::prs(self::pr()), [], self::merged(), self::issue(), []);
+        $this->t3(self::thread('mcp:1', 'ticket/289', $clean), self::thread('mcp:2', 'review/289-1', $dirty));
+
+        $states = [];
+        $this->work($states, null, true);
+
+        self::assertSame(['merging', 'done'], $states);
+        $calls = $this->calls('gh');
+        self::assertSame(['pr', 'merge', '351', '--repo', 'example/shop', '--squash', '--match-head-commit', $this->head()], $calls[1]['arguments']);
+        self::assertSame(['issue', 'close', '289', '--repo', 'example/shop'], $calls[4]['arguments']);
+        self::assertDirectoryDoesNotExist($clean);
+        self::assertStringContainsString('ticket/289', $this->shell('git -C shop branch --list ticket/289'), 'The branch stays.');
+        self::assertFileExists($dirty.'/notes.txt');
+        self::assertStringContainsString('Left the worktree of thread mcp:2', $this->lastDetail());
+    }
+
+    public function testNothingMergesWithoutYourApproval(): void
+    {
+        $this->ready();
+        // The fake gh fails on any call.
+        self::assertSame(TicketState::ReadyForYou, $this->work()->progress->state);
+    }
+
+    public function testAWorktreeThatIsNotTheTicketsOrIsBusyIsLeft(): void
+    {
+        $this->merging();
+        $other = $this->worktree('something-else', 'mcp:1');
+        $busy = $this->worktree('review/289-1', 'mcp:2');
+        $this->gh(self::merged(true), self::issue(), []);
+        $this->t3(self::thread('mcp:1', 'something-else', $other), self::thread('mcp:2', 'review/289-1', $busy, 'running'));
+
+        self::assertSame(TicketState::Done, $this->work()->progress->state);
+        self::assertDirectoryExists($other);
+        self::assertDirectoryExists($busy);
+        self::assertStringContainsString('on the branch "something-else"', $this->lastDetail());
+        self::assertStringContainsString('still busy', $this->lastDetail());
+    }
+
+    public function testAMergeThatAlreadyHappenedIsFinished(): void
+    {
+        $this->merging();
+        $closed = self::issue();
+        self::assertIsArray($closed['out']);
+        $closed['out']['state'] = 'CLOSED';
+        $this->gh(self::merged(true), $closed);
+
+        self::assertSame(TicketState::Done, $this->work()->progress->state);
+    }
+
+    public function testAPushAfterTheTestsBlocksTheMerge(): void
+    {
+        $this->merging();
+        $this->shell('cd server && git commit -q --allow-empty -m later');
+        $this->gh(self::prs(self::pr()));
+
+        self::assertSame(TicketState::Testing, $this->work(until: TicketState::Testing)->progress->state);
+        self::assertCount(1, $this->calls('gh'), 'It did not try to merge.');
+    }
+
+    public function testAConflictIsResolvedAndTestedAgain(): void
+    {
+        $this->merging();
+        $this->gh(
+            ...$this->conflict(),
+            ...[self::prs(self::pr()), self::defaultBranch(), self::prs(self::pr())],
+            ...self::checks('success'),
+        );
+        $this->t3(['out' => ['ok' => true]], $this->pushes(self::built(['reason' => 'Kept both.'])));
+
+        $states = [];
+        $ticket = $this->work($states);
+
+        self::assertSame(['fixing_conflict', 'testing', 'ready_for_you'], $states);
+        self::assertSame($this->head(), $ticket->testedCommit);
+        $send = $this->calls('t3')[1];
+        self::assertIsString($send['input']);
+        self::assertStringContainsString('merge origin/main into the branch', $send['input']);
+    }
+
+    public function testAConflictThatStaysNeedsAPerson(): void
+    {
+        $this->merging();
+        $ask = [self::prs(self::pr()), self::defaultBranch()];
+        $this->gh(...$this->conflict(), ...$ask, ...$ask);
+        $nothing = [['out' => ['ok' => true]], self::built(['reason' => 'I cannot tell which is right.'])];
+        $this->t3(...$nothing, ...$nothing);
+
+        self::assertSame(StuckReason::ConflictKeepsReturning, $this->work()->progress->stuckReason);
+        self::assertStringContainsString('I cannot tell which is right.', $this->lastDetail());
+    }
+
     public function testLongLogsAreShortenedAndSaySo(): void
     {
         $log = str_repeat("é noise\n", 5000)."the reason\n##[error]exit 1\ncleanup";
@@ -428,6 +528,31 @@ final class TicketRunnerTest extends TestCase
         return $this->head();
     }
 
+    private function ready(): void
+    {
+        $this->reviewing();
+        $this->database->run("UPDATE ticket SET state = 'ready_for_you', reviewed = 1");
+    }
+
+    private function merging(): void
+    {
+        $this->reviewing();
+        $this->database->run("UPDATE ticket SET state = 'merging', reviewed = 1");
+    }
+
+    /**
+     * A worktree of a thread that the app started.
+     */
+    private function worktree(string $branch, string $thread): string
+    {
+        $path = $this->folder.'/worktree '.str_replace('/', '-', $branch);
+        $this->shell(\sprintf('git -C shop worktree add -q -b %s %s', escapeshellarg($branch), escapeshellarg($path)));
+        $jobs = new JobStore($this->database, $this->clock);
+        $jobs->useThread($jobs->start($this->ticket, 'build', 1, '', 'a', 'b', null), $thread);
+
+        return $path;
+    }
+
     private function head(): string
     {
         return trim($this->shell('git -C server rev-parse ticket/289'));
@@ -456,7 +581,7 @@ final class TicketRunnerTest extends TestCase
     /**
      * @param list<string> $states
      */
-    private function work(array &$states = [], ?TicketState $until = TicketState::Reviewing): Ticket
+    private function work(array &$states = [], ?TicketState $until = TicketState::Reviewing, bool $approved = false): Ticket
     {
         $gitHub = new GitHub(__DIR__.'/../Fake/gh', $this->clock);
         $prs = new PullRequests($gitHub, new Git());
@@ -470,6 +595,8 @@ final class TicketRunnerTest extends TestCase
             new FixTestsStep($gitHub, $prs, $agents),
             new ReviewStep($gitHub, $prs, $agents, new JobStore($this->database, $this->clock), new FindingStore($this->database)),
             new FixReviewStep($gitHub, $prs, $agents, new FindingStore($this->database)),
+            new MergeStep($gitHub, $prs, new Worktrees(new JobStore($this->database, $this->clock), new T3(__DIR__.'/../Fake/t3'), new Git())),
+            new FixConflictStep($gitHub, $prs, $agents),
         );
 
         try {
@@ -478,7 +605,7 @@ final class TicketRunnerTest extends TestCase
                 if ($until === $ticket->progress->state) {
                     throw new \UnexpectedValueException('Far enough');
                 }
-            });
+            }, $approved);
         } catch (\UnexpectedValueException) {
             return $tickets->get($this->ticket);
         }
@@ -531,6 +658,34 @@ final class TicketRunnerTest extends TestCase
         $run = ['id' => 5, 'name' => 'test', 'status' => 'in_progress' === $result ? $result : 'completed', 'conclusion' => $result, 'html_url' => 'https://run', 'app' => ['slug' => 'github-actions']];
 
         return [['out' => [['check_runs' => null === $result ? [] : [$run]]]], ['out' => [['statuses' => []]]]];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function thread(string $id, string $branch, string $worktree, string $status = 'completed'): array
+    {
+        return ['out' => ['thread' => ['threadId' => $id, 'title' => '', 'status' => $status, 'branch' => $branch, 'worktreePath' => $worktree]]];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function merged(bool $inAList = false): array
+    {
+        $pr = ['state' => 'MERGED'] + self::pr();
+
+        return ['out' => $inAList ? [$pr] : $pr];
+    }
+
+    /**
+     * What gh says when the app tries to merge a PR that conflicts.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function conflict(): array
+    {
+        return [self::prs(self::pr()), ['exit' => 1, 'err' => 'not mergeable'], ['out' => ['headRefOid' => $this->head(), 'mergeable' => 'CONFLICTING'] + self::pr()]];
     }
 
     /**

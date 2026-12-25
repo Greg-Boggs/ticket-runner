@@ -186,6 +186,11 @@ final readonly class GitHub
         $this->output($repository, $command, $text."\n\n".$mark);
     }
 
+    public function closeIssue(Repository $repository, int $number): void
+    {
+        $this->output($repository, ['issue', 'close', (string) $number, '--repo', $repository->name]);
+    }
+
     /**
      * Merges only if the PR is still at the commit that passed its tests.
      *
