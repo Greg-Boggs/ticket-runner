@@ -1,0 +1,41 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Runner;
+
+use App\Storage\DataFolder;
+
+/**
+ * Lets one runner at a time work on a data folder. The system releases it if the runner dies.
+ */
+final class RunnerLock
+{
+    /** @var resource|null */
+    private $file;
+
+    public function __construct(private readonly DataFolder $folder)
+    {
+    }
+
+    public function acquire(): void
+    {
+        $folder = $this->folder->path();
+        if (!is_dir($folder) && !@mkdir($folder, 0700, true) && !is_dir($folder)) {
+            throw new CannotContinue(\sprintf('Cannot create the data folder "%s".', $folder));
+        }
+        $file = fopen($folder.'/runner.lock', 'c');
+        if (false === $file || !flock($file, \LOCK_EX | \LOCK_NB)) {
+            throw new CannotContinue('Another runner is already working. Only one can run at a time.');
+        }
+        $this->file = $file;
+    }
+
+    public function release(): void
+    {
+        if (null !== $this->file) {
+            fclose($this->file);
+            $this->file = null;
+        }
+    }
+}

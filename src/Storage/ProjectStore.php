@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Storage;
 
+use App\GitHub\Repository;
+use App\Runner\CannotContinue;
 use Psr\Clock\ClockInterface;
 
 final readonly class ProjectStore
@@ -40,5 +42,20 @@ final readonly class ProjectStore
                 'position' => (int) ($last[0]['position'] ?? 0) + 1,
             ]);
         });
+    }
+
+    public function repository(int $projectId): Repository
+    {
+        $row = $this->database->select('SELECT repository, github_account FROM project WHERE id = :id', ['id' => $projectId])[0]
+            ?? throw new CannotContinue(\sprintf('There is no project %d.', $projectId));
+
+        return new Repository((string) $row['repository'], (string) $row['github_account']);
+    }
+
+    public function findTicket(int $projectId, int $number): ?int
+    {
+        $row = $this->database->select('SELECT id FROM ticket WHERE project_id = :project AND number = :number', ['project' => $projectId, 'number' => $number])[0] ?? null;
+
+        return null === $row ? null : (int) $row['id'];
     }
 }

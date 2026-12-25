@@ -1,0 +1,37 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Runner;
+
+use App\GitHub\Repository;
+use App\Ticket\TicketProgress;
+
+/**
+ * A ticket as the app last saved it, with what the runner needs to know about its project.
+ */
+final readonly class Ticket
+{
+    public function __construct(
+        public int $id,
+        public int $projectId,
+        public int $number,
+        public string $title,
+        public Repository $repository,
+        public string $folder,
+        public bool $allowNoTests,
+        public TicketProgress $progress,
+        public ?int $prNumber,
+        public ?string $buildThread,
+        public ?string $testedCommit,
+    ) {
+    }
+
+    /**
+     * Always the same for a ticket. T3 refuses a branch that exists, so a ticket cannot be built twice at once.
+     */
+    public function branch(): string
+    {
+        return 'ticket/'.$this->number;
+    }
+}

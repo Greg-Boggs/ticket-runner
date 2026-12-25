@@ -51,6 +51,13 @@ final readonly class GitHub
         );
     }
 
+    public function defaultBranch(Repository $repository): string
+    {
+        $data = $this->json($repository, ['repo', 'view', $repository->name, '--json', 'defaultBranchRef']);
+
+        return self::text(self::map($data['defaultBranchRef'] ?? null), 'name');
+    }
+
     /**
      * Finds the PR for a branch of this repository. An open PR wins, then the newest one.
      *

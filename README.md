@@ -4,7 +4,7 @@ Ticket Runner is a local web app that builds a whole software project from a pla
 
 Code decides the order of the steps. The AI only does the work inside each one. Every ticket gets its own branch, PR, test run and AI review before it merges, and the app stops for your review at the next PR, the end of the epic or the end of the project.
 
-Status: early development. It does not run tickets yet. See the [plan](docs/plan.md), the [wireframe](docs/wireframe.html) and the [tickets](https://github.com/Greg-Boggs/ticket-runner/issues).
+Status: early development. It can build one ticket and wait for its tests, but it cannot review or merge yet. See the [plan](docs/plan.md), the [wireframe](docs/wireframe.html) and the [tickets](https://github.com/Greg-Boggs/ticket-runner/issues).
 
 ## Development
 
@@ -19,6 +19,16 @@ ddev composer check   # coding standards, static analysis and tests, the same as
 ```
 
 `ddev composer test` runs only the tests, and `ddev composer fix` corrects the coding style.
+
+### Trying a real ticket
+
+This runs outside DDEV, because it needs your own `t3` and `gh` sign-ins. You need PHP 8.5, T3 Code running, and the repository added to it as a project. The agent works with the permissions T3 gives it, so use a repository made for testing.
+
+```sh
+php bin/console project:add "My test" owner/name /path/to/folder your-github-account
+php bin/console step:agent 1 build <agent> <model> --option effort=low
+php bin/console ticket:run 1 <issue number>
+```
 
 ## License
 
