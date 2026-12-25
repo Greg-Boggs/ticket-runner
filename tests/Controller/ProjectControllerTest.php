@@ -82,10 +82,37 @@ final class ProjectControllerTest extends WebTestCase
         self::assertSame(['home', 'work'], $page->filter('option')->each(static fn ($option): string => $option->text()));
 
         $this->client->submitForm('Add project', ['name' => 'Shop', 'account' => 'work', 'repository' => 'https://github.com/example/shop/', 'folder' => $this->folder.'/shop']);
-        self::assertResponseRedirects('/projects/1/tickets', 303);
+        self::assertResponseRedirects('/projects/1/plan', 303);
+        self::assertSame(StopAt::Pr, new GoStore($this->database)->get(1)->stopAt);
         $project = $this->projects->find(1);
         self::assertNotNull($project);
         self::assertSame(['Shop', 'example/shop', 'work', $this->folder.'/shop'], [$project->name, $project->repository->name, $project->repository->account, $project->folder]);
+    }
+
+    public function testAPlan(): void
+    {
+        $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->client->request('GET', '/projects/1');
+        self::assertSelectorTextSame('#go[disabled]', 'Add a plan first');
+        $this->client->request('GET', '/projects/1/plan');
+        self::assertResponseIsSuccessful();
+        $this->client->submitForm('Save plan', ['plan' => "  \n"]);
+        self::assertResponseStatusCodeSame(422);
+        self::assertSelectorTextContains('.problem', 'Paste a plan or pick a file.');
+
+        $plan = "\n# Shop\r\n\r\n</textarea><script>alert(1)</script>";
+        $this->client->request('POST', '/projects/1/plan', ['plan' => $plan]);
+        self::assertResponseRedirects('/projects/1', 303);
+        $version = new GoStore($this->database)->version(1);
+        $page = $this->client->request('GET', '/projects/1/plan');
+        self::assertSame("\n# Shop\n\n</textarea><script>alert(1)</script>", $page->filter('#plan')->text(normalizeWhitespace: false));
+        $this->client->request('GET', '/projects/1');
+        self::assertSelectorTextSame('#go', 'Write the docs');
+
+        $this->client->request('POST', '/projects/1/plan', ['plan' => str_repeat('é', 500_001)]);
+        self::assertResponseStatusCodeSame(422);
+        $this->projects->savePlan(1, 'Something else.');
+        self::assertNotSame($version, new GoStore($this->database)->version(1), 'An old page must not start with a plan that it did not show.');
     }
 
     public function testANewProjectStartsWithTheLastSetup(): void

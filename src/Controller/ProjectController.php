@@ -32,6 +32,9 @@ use Symfony\Component\Routing\Attribute\Route;
 #[Route('/projects', name: 'project')]
 final class ProjectController extends AbstractController
 {
+    /** Long enough for a book. */
+    private const int MAX_PLAN = 500_000;
+
     public function __construct(
         private readonly ProjectStore $projects,
         private readonly GitHub $gitHub,
@@ -53,7 +56,7 @@ final class ProjectController extends AbstractController
             try {
                 $id = $new->add($values['name'], $values['repository'], $values['folder'], $values['account'], $allowNoTests);
 
-                return $this->redirectToRoute('project_choose', ['project' => $id], Response::HTTP_SEE_OTHER);
+                return $this->redirectToRoute('project_plan', ['project' => $id], Response::HTTP_SEE_OTHER);
             } catch (InvalidProject $e) {
                 $problems = $e->problems;
             }
@@ -133,6 +136,35 @@ final class ProjectController extends AbstractController
         }
 
         return $this->redirectToRoute('project', ['project' => $project], Response::HTTP_SEE_OTHER);
+    }
+
+    #[Route('/{project<\d+>}/plan', name: '_plan', methods: ['GET', 'POST'])]
+    public function plan(int $project, Request $request): Response
+    {
+        $found = $this->project($project);
+        $plan = $this->projects->plan($project) ?? '';
+        $problem = null;
+        if ($request->isMethod('POST')) {
+            $plan = str_replace("\r\n", "\n", $request->request->getString('plan'));
+            $problem = match (true) {
+                '' === trim($plan) => 'Paste a plan or pick a file.',
+                mb_strlen($plan) > self::MAX_PLAN => \sprintf('This is too long. It can have %s characters at most.', number_format(self::MAX_PLAN)),
+                default => null,
+            };
+            if (null === $problem) {
+                $this->projects->savePlan($project, $plan);
+
+                return $this->redirectToRoute('project', ['project' => $project], Response::HTTP_SEE_OTHER);
+            }
+        }
+
+        return $this->render('project/plan.html.twig', [
+            'project' => $found,
+            'plan' => $plan,
+            'problem' => $problem,
+            'max' => self::MAX_PLAN,
+            'has_tickets' => [] !== $this->projects->tickets($project),
+        ], new Response(status: null === $problem ? 200 : 422));
     }
 
     #[Route('/{project<\d+>}/tickets', name: '_choose', methods: ['GET', 'POST'])]

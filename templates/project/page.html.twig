@@ -10,5 +10,5 @@
     {% if moved %}<p class="notice" role="alert">Nothing was done, because things had moved on since you opened the page. This is how it is now.</p>{% endif %}
     <p id="refused" class="notice" role="alert"{{ refused|default ? '' : ' hidden' }}>{{ refused|default }}</p>
     {{ include('_live.html.twig', {template: 'project/_now.html.twig', from: path('project_now', {project: project.id})}) }}
-    <p><a class="button" href="{{ path('review', {project: project.id}) }}">Review</a> <a class="button" href="{{ path('project_choose', {project: project.id}) }}">Choose tickets</a> <a class="button" href="{{ path('setup', {project: project.id}) }}">Setup</a></p>
+    <p><a class="button" href="{{ path('project_plan', {project: project.id}) }}">Plan</a> <a class="button" href="{{ path('review', {project: project.id}) }}">Review</a> <a class="button" href="{{ path('project_choose', {project: project.id}) }}">Choose tickets</a> <a class="button" href="{{ path('setup', {project: project.id}) }}">Setup</a></p>
 {% endblock %}

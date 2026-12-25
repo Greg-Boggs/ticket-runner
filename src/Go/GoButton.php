@@ -54,7 +54,8 @@ final readonly class GoButton
 
         $undecided = \count(StuckInARow::find($this->tickets->projectHistory($projectId)));
         $off = match (true) {
-            [] === $rows => ['Choose tickets first', 'Nothing can start until you have chosen tickets.'],
+            [] === $rows && null === $this->projects->plan($projectId) => ['Add a plan first', 'Add a plan, or choose tickets that are already on GitHub.'],
+            [] === $rows => ['Write the docs', 'Your plan is saved, but the app cannot write docs yet. For now, choose tickets that are already on GitHub.'],
             $undecided > 0 => [1 === $undecided ? 'Decide on 1 ticket first' : \sprintf('Decide on %d tickets first', $undecided), 'Three tickets in a row got stuck, so everything stopped. Choose what to do with each one below.'],
             null === $epic && [] === $notes => ['All done', 'Every ticket is done or skipped.'],
             default => $this->withoutAgents($projectId),

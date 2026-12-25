@@ -15,7 +15,7 @@
 
 {% block body %}
     <h1>Add a project</h1>
-    <p>Use this for a repository that already has its epics and tickets on GitHub. Nothing runs yet. Next, you choose the tickets. The agents, prompts and time limits start as you last saved them for another project.</p>
+    <p>Nothing runs yet. Next, you add a plan, or choose tickets that are already on GitHub. The agents, prompts and time limits start as you last saved them for another project.</p>
     {% if signedOut %}<p class="notice" role="alert">{{ signedOut }}</p>{% endif %}
     <form action="{{ path('project_new') }}" method="post">
         <div class="field">
