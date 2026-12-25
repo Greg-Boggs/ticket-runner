@@ -47,9 +47,10 @@
   main { padding: 16px; }
   [hidden] { display: none !important; }
   .stack { display: grid; gap: 16px; }
-  .setup { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 18px; }
+  .setup { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 18px; }
   .steps { display: grid; gap: 4px; align-content: start; margin: 0; padding: 0; list-style: none; }
   .steps button { width: 100%; text-align: left; }
+  .steps button small { display: block; font-weight: 400; color: var(--dim); }
   .steps button[aria-pressed="true"] { background: var(--soft); font-weight: 600; border-color: var(--fg); }
   .steps .you { padding: 5px 11px; border-left: 3px solid var(--warn); }
 
@@ -116,7 +117,13 @@
           <textarea id="prompt" rows="9"></textarea>
           <div class="row"><span class="dim">Insert:</span><span class="row" id="inserts"></span></div>
           <div class="row">
-            <label>Agent <select id="agent"><option>Claude</option><option>Codex</option></select></label>
+            <label>Agent <select id="agent"></select></label>
+            <label>Model <select id="model"></select></label>
+            <label>Effort <select id="effort"></select></label>
+            <button id="useall">Use for every step</button>
+          </div>
+          <p class="dim" id="agentnote"></p>
+          <div class="row">
             <label>Time limit <select><option>2 hours</option><option>30 minutes</option><option>4 hours</option></select></label>
             <button class="push">Preview with a real ticket</button>
           </div>
@@ -164,6 +171,14 @@ const PROMPTS = {
   "Merge": null,
   "Report": ["Claude", ["epic list"], "Summarize the finished project for the owner using [epic list]."]
 };
+// In the real app this list comes from T3. These are examples.
+const SAME = "Same as Do the ticket";
+const AGENTS = { Claude: ["Opus 5.6", "Sonnet 5.6", "Haiku 5.5"], Codex: ["GPT-6.2 Sol", "GPT-6.1 Terra", "GPT-6 Luna"] };
+const EFFORTS = ["low", "medium", "high"];
+const FIXES = ["Fix tests", "Fix the review"];
+const picks = {};
+for (const [name, p] of Object.entries(PROMPTS)) if (p) picks[name] = FIXES.includes(name) ? { agent: SAME } : { agent: p[0], model: AGENTS[p[0]][0], effort: "medium" };
+let step = null;
 const STEP_ORDER = ["Write the docs", "Create epics", "Create tickets", "Do the ticket", "Fix tests", "Review the PR", "Fix the review", "#You review here, or per epic, or at the end", "Merge", "Report"];
 
 // The same three choices at every step. The first value picked as default is the epic, except before the docs exist.
@@ -305,18 +320,34 @@ function show(name) {
 }
 
 function pickStep(name) {
-  const [agent, inserts, text] = PROMPTS[name];
+  const [, inserts, text] = PROMPTS[name];
   $("prompttitle").textContent = "Prompt: " + name;
   $("prompt").value = text;
-  $("agent").value = agent;
+  step = name;
+  agentPicker();
   $("inserts").replaceChildren(...inserts.map(i => {
     const b = document.createElement("button");
     b.textContent = i;
     b.onclick = () => { const p = $("prompt"); p.setRangeText(`[${i}]`, p.selectionStart, p.selectionEnd, "end"); p.focus(); };
     return b;
   }));
-  document.querySelectorAll("#steps button").forEach(b => b.setAttribute("aria-pressed", b.textContent === name));
+  document.querySelectorAll("#steps button").forEach(b => b.setAttribute("aria-pressed", b.dataset.step === name));
 }
+
+function agentPicker() {
+  const p = picks[step], same = p.agent === SAME, fix = FIXES.includes(step);
+  const fill = (id, list, value) => { $(id).replaceChildren(...list.map(t => new Option(t))); $(id).value = value; $(id).parentElement.hidden = !list.length; };
+  fill("agent", [...(fix ? [SAME] : []), ...Object.keys(AGENTS)], p.agent);
+  fill("model", same ? [] : AGENTS[p.agent], p.model);
+  fill("effort", same ? [] : EFFORTS, p.effort);
+  $("useall").hidden = same;
+  $("agentnote").textContent = (fix ? "This step carries on in the chat that built the ticket. " : "") + "You can change this at any time. It applies from the next job.";
+  document.querySelectorAll("#steps button").forEach(b => { const q = picks[b.dataset.step]; b.querySelector("small").textContent = q.agent === SAME ? SAME : `${q.agent}, ${q.model}, ${q.effort}`; });
+}
+$("agent").onchange = e => { const a = e.target.value; picks[step] = a === SAME ? { agent: SAME } : { agent: a, model: AGENTS[a][0], effort: "medium" }; agentPicker(); };
+$("model").onchange = e => { picks[step].model = e.target.value; agentPicker(); };
+$("effort").onchange = e => { picks[step].effort = e.target.value; agentPicker(); };
+$("useall").onclick = () => { for (const n in picks) picks[n] = FIXES.includes(n) ? { agent: SAME } : { ...picks[step] }; agentPicker(); };
 
 $("where").append(...Object.entries(STATES).map(([k, s]) => new Option(s.name, k)));
 $("steps").append(...STEP_ORDER.map(n => {
@@ -324,7 +355,7 @@ $("steps").append(...STEP_ORDER.map(n => {
   if (n[0] === "#") { li.className = "you"; li.textContent = n.slice(1); return li; }
   if (!PROMPTS[n]) { li.className = "dim"; li.style.padding = "5px 11px"; li.textContent = n + " (no prompt, the app does it)"; return li; }
   const b = document.createElement("button");
-  b.textContent = n; b.onclick = () => pickStep(n);
+  b.dataset.step = n; b.textContent = n; b.append(document.createElement("small")); b.onclick = () => pickStep(n);
   li.append(b);
   return li;
 }));
