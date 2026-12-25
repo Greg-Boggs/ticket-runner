@@ -69,9 +69,9 @@ Things to design around:
 
 - **It unpacks itself into the temp folder** at startup, 16 MB here, and leaves it there. It refuses to start if that folder is writable by other users and has no sticky bit. The app should set `TMPDIR` to its own private folder.
 - **The web server does not know its own path.** `PHP_BINARY` is empty there, so it cannot use that to start the runner.
-- **The builder chose PHP 8.6.1**, while development used 8.5. Pin one version for both.
+- **The builder chose PHP 8.6.1**, while development used 8.5. Decided in #40: the program has PHP 8.6, because its license fits with the GPL and the one of 8.5 does not. CI runs the tests on both.
 
-The build file was FrankenPHP's documented one, with `dunglas/frankenphp:static-builder-gnu` and a `PHP_EXTENSIONS` list that includes `pdo_sqlite` and `pcntl`.
+The build file was FrankenPHP's documented one, with `dunglas/frankenphp:static-builder-gnu` and a `PHP_EXTENSIONS` list that includes `pdo_sqlite` and `pcntl`. It is now `packaging/build.sh`.
 
 ### 7. Where do the agent and model menus get their choices?
 

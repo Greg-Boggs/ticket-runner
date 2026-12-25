@@ -41,6 +41,22 @@ php bin/console ticket:run 1 <issue number> --merge   # once you have looked at 
 php bin/console queue:run 1                          # all the tickets you chose, stopping at each PR
 ```
 
+### Making a release
+
+Push a version tag. GitHub Actions then builds the single program for Linux, tries it on a system without PHP, and publishes it with its checksum and licenses. A version with a dash is marked as a test version.
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+To build and try the program on your own computer, you need Docker, about 15 minutes, and your changes committed:
+
+```sh
+packaging/build.sh 0.1.0 dist
+packaging/smoke-test.sh dist/ticket-runner-linux-x86_64 0.1.0
+```
+
 ## License
 
 [GNU General Public License, version 3](LICENSE).

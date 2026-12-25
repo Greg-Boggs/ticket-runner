@@ -20,3 +20,6 @@
 /phpunit.xml
 /.phpunit.cache/
 ###< phpunit/phpunit ###
+
+# What packaging/build.sh makes.
+/dist/

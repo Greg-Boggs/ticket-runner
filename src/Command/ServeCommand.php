@@ -25,9 +25,13 @@ final readonly class ServeCommand
     public function __invoke(SymfonyStyle $io, #[Option('The port to use')] int $port = 47800): int
     {
         // Anyone who can open the pages can see your code and press Go. So the address is not a choice.
-        // Without the E, this server hides the environment, and the pages would read another data folder than the runner.
+        $address = '127.0.0.1:'.$port;
+        // The built program has another web server than PHP does. Its settings are in packaging/php.ini.
+        // Without the E, PHP's own server hides the environment, and the pages would read another data folder than the runner.
         // A long list of tickets is a form with many fields.
-        $web = new Process([\PHP_BINARY, '-d', 'variables_order=EGPCS', '-d', 'max_input_vars=10000', '-S', '127.0.0.1:'.$port, '-t', $this->public], timeout: null);
+        $web = new Process(\function_exists('frankenphp_log')
+            ? [\PHP_BINARY, 'php-server', '--listen', $address, '--root', $this->public]
+            : [\PHP_BINARY, '-d', 'variables_order=EGPCS', '-d', 'max_input_vars=10000', '-S', $address, '-t', $this->public], timeout: null);
         // The runner has nothing to do with the web server, so closing the browser does not stop it.
         $runner = new Process([\PHP_BINARY, $this->console, 'work'], timeout: null);
         $stop = false;
