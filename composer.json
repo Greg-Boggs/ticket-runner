@@ -9,6 +9,8 @@
         "php": ">=8.5",
         "ext-ctype": "*",
         "ext-iconv": "*",
+        "ext-pdo_sqlite": "*",
+        "symfony/clock": "8.2.*",
         "symfony/console": "8.2.*",
         "symfony/dotenv": "8.2.*",
         "symfony/flex": "^2",
@@ -99,7 +101,8 @@
         "phpstan/phpstan-symfony": "^2.1",
         "phpunit/phpunit": "^13.5",
         "symfony/browser-kit": "^8.2",
-        "symfony/css-selector": "^8.2"
+        "symfony/css-selector": "^8.2",
+        "symfony/filesystem": "8.2.*"
     },
     "name": "greg-boggs/ticket-runner",
     "description": "Builds a software project from a plan, one ticket at a time, using AI agents."
