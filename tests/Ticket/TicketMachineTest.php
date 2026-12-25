@@ -84,6 +84,8 @@ final class TicketMachineTest extends TestCase
         self::assertSame(Action::AskForHelp, $stuck->action);
 
         self::assertSame($from, $machine->next($stuck->progress, Event::YouRetried, $rules)->progress->state);
+        $withNotes = \in_array($from, [State::Testing, State::Merging], true) ? State::FixingReview : $from;
+        self::assertSame($withNotes, $machine->next($stuck->progress, Event::YouSentNotes, $rules)->progress->state);
         self::assertEquals(new Step(new TicketProgress(State::Skipped), Action::Nothing), $machine->next($stuck->progress, Event::YouSkipped, $rules));
         self::assertEquals(new Step(new TicketProgress(State::Done), Action::Nothing), $machine->next($stuck->progress, Event::YouFinishedByHand, $rules));
     }

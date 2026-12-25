@@ -120,8 +120,8 @@ final readonly class T3
     {
         try {
             $thread = $this->show($threadId);
-        } catch (T3Exception $e) {
-            return str_contains($e->getMessage(), 'is no longer available') ? false : throw $e;
+        } catch (ThreadGone) {
+            return false;
         }
 
         return $thread->status->isWorking() && !$thread->hasQuestion;
@@ -243,7 +243,8 @@ final readonly class T3
         }
         $data = json_decode($process->getOutput(), true);
         if (!$process->isSuccessful() || !\is_array($data)) {
-            throw new T3Exception(trim($process->getErrorOutput()) ?: 'T3 returned something this app does not understand.');
+            $error = trim($process->getErrorOutput()) ?: 'T3 returned something this app does not understand.';
+            throw str_contains($error, 'is no longer available') ? new ThreadGone($error) : new T3Exception($error);
         }
 
         return $data;

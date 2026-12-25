@@ -24,6 +24,8 @@ final readonly class Ticket
         public ?int $prNumber,
         public ?string $buildThread,
         public ?string $testedCommit,
+        /** What you wrote when you sent the ticket back, if that is the last thing that happened to it. */
+        public ?string $note = null,
     ) {
     }
 

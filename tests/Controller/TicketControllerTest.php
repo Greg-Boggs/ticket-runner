@@ -39,7 +39,10 @@ final class TicketControllerTest extends WebTestCase
         $_ENV['TICKET_RUNNER_DATA'] = $_SERVER['TICKET_RUNNER_DATA'] = $this->folder.'/data';
         $_ENV['T3_COMMAND'] = $_SERVER['T3_COMMAND'] = __DIR__.'/../Fake/t3';
         $_ENV['FAKE_T3'] = $this->folder.'/t3';
-        $this->client = self::createClient();
+        $_ENV['GH_COMMAND'] = $_SERVER['GH_COMMAND'] = __DIR__.'/../Fake/gh';
+        $_ENV['FAKE_GH'] = $this->folder.'/gh';
+        $_ENV['FAKE_GH_ACCOUNTS'] = '{"someone":"token"}';
+        $this->client = self::createClient(server: ['HTTP_SEC_FETCH_SITE' => 'same-origin']);
         $this->clock = new MockClock('2027-01-01');
         $this->database = new Database(new DataFolder($this->folder.'/data'), __DIR__.'/../../migrations');
         $projects = new ProjectStore($this->database, $this->clock);
@@ -49,7 +52,7 @@ final class TicketControllerTest extends WebTestCase
     protected function tearDown(): void
     {
         parent::tearDown();
-        unset($_ENV['TICKET_RUNNER_DATA'], $_SERVER['TICKET_RUNNER_DATA'], $_ENV['T3_COMMAND'], $_SERVER['T3_COMMAND'], $_ENV['FAKE_T3']);
+        unset($_ENV['TICKET_RUNNER_DATA'], $_SERVER['TICKET_RUNNER_DATA'], $_ENV['T3_COMMAND'], $_SERVER['T3_COMMAND'], $_ENV['FAKE_T3'], $_ENV['GH_COMMAND'], $_SERVER['GH_COMMAND'], $_ENV['FAKE_GH'], $_ENV['FAKE_GH_ACCOUNTS']);
         (new Filesystem())->remove($this->folder);
     }
 
@@ -115,6 +118,47 @@ final class TicketControllerTest extends WebTestCase
         $this->client->request('GET', '/projects/1/tickets/289');
         self::assertSelectorTextSame('.state', 'Stuck: agent asked question');
         self::assertSelectorTextContains('.state + .text', 'which one?');
+    }
+
+    public function testYouDecideAboutAStuckTicket(): void
+    {
+        $stuck = fn () => $this->advance(TicketEvent::Started, TicketState::Stuck, 'It asked: which one?', reason: StuckReason::AgentAskedQuestion);
+        $stuck();
+        $this->database->run('UPDATE ticket SET labelled = 1');
+        file_put_contents($this->folder.'/gh', json_encode([['exit' => 1, 'err' => 'gh: Label does not exist (HTTP 404)']]));
+
+        $this->client->request('GET', '/projects/1/tickets/289');
+        $this->client->submitForm('Try again', ['note' => ' The blue one. ']);
+        self::assertResponseRedirects('/projects/1/tickets/289', 303);
+        self::assertSame([['state' => 'building', 'labelled' => 0]], $this->database->select('SELECT state, labelled FROM ticket'));
+        self::assertSame('The blue one.', new TicketStore($this->database, $this->clock)->get($this->ticket)->note);
+
+        $this->client->request('POST', '/projects/1/tickets/289/decide', ['choice' => 'skip']);
+        self::assertResponseRedirects();
+        self::assertSame([['state' => 'building']], $this->database->select('SELECT state FROM ticket'), 'It is not stuck any more, so a page that is out of date changes nothing.');
+
+        $this->database->run("UPDATE ticket SET state = 'waiting'");
+        $stuck();
+        file_put_contents($this->folder.'/gh', json_encode([['exit' => 1, 'err' => 'No connection.']]));
+        $this->client->request('POST', '/projects/1/tickets/289/decide', ['choice' => 'done']);
+        self::assertSelectorTextContains('main', 'Nothing has changed No connection.');
+        file_put_contents($this->folder.'/gh', json_encode([['out' => '']]));
+        $this->client->request('POST', '/projects/1/tickets/289/decide', ['choice' => 'done']);
+        self::assertStringContainsString('"issue","close","289"', (string) file_get_contents($this->folder.'/gh.calls'));
+        self::assertSame([['state' => 'done']], $this->database->select('SELECT state FROM ticket'));
+    }
+
+    public function testNoRetryWhileTheAgentIsStillWorking(): void
+    {
+        $this->advance(TicketEvent::Started, TicketState::Stuck, reason: StuckReason::AgentTimedOut);
+        $jobs = new JobStore($this->database, $this->clock);
+        $job = $jobs->start($this->ticket, 'build', 1, 'Do it.', 'codex', 'some-model', null);
+        $jobs->useThread($job, 'mcp:1');
+        $jobs->finish($job, 'timed_out', null);
+        file_put_contents($this->folder.'/t3', json_encode([['out' => ['thread' => ['threadId' => 'mcp:1', 'title' => '', 'status' => 'running']]]]));
+        $this->client->request('POST', '/projects/1/tickets/289/decide', ['choice' => 'retry']);
+        self::assertSelectorTextContains('main', 'The agent is still working on #289.');
+        self::assertSame([['state' => 'stuck']], $this->database->select('SELECT state FROM ticket'));
     }
 
     public function testAUsageLimitIsShown(): void

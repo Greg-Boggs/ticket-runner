@@ -43,7 +43,7 @@ final readonly class FixTestsStep
         $work = $this->agents->resume($ticket, AgentStep::FixTests, self::RESULT);
         if (null === $work) {
             $checks = $this->gitHub->checks($ticket->repository, $pr->commit);
-            if (CheckState::Failed !== $checks->state) {
+            if (CheckState::Failed !== $checks->state && null === $ticket->note) {
                 // Something was pushed since the failure, so there is a new result to wait for.
                 return new Happening(TicketEvent::FixPushed, $pr->commit);
             }
@@ -66,6 +66,9 @@ final readonly class FixTestsStep
 
     private function prompt(Ticket $ticket, Checks $checks, int $pr): string
     {
+        if (CheckState::Failed !== $checks->state) {
+            return "The tests on PR #{$pr} do not fail any more. Do what the note below asks, run the tests, and push to the same branch. Do not open another PR.";
+        }
         $logs = '';
         $each = intdiv(self::MAX_LOG, max(1, \count($checks->failed)));
         foreach ($checks->failed as $check) {

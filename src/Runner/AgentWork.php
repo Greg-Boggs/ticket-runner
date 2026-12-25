@@ -12,6 +12,7 @@ use App\T3\OutcomeKind;
 use App\T3\T3;
 use App\T3\T3Exception;
 use App\T3\Thread;
+use App\T3\ThreadGone;
 use App\T3\ThreadStatus;
 use App\T3\UsageLimit;
 use App\Ticket\TicketEvent;
@@ -113,11 +114,38 @@ final readonly class AgentWork
     {
         foreach ($this->jobs->unsettled($ticket->id) as $job) {
             $other = $this->tickets->get((int) $job['ticket_id']);
-            $thread = $job['thread'] ?? $this->thread($other, $job)?->id;
-            if (null !== $thread && $this->t3->isWorking((string) $thread)) {
+            if ($this->isWorking($other, $job)) {
                 throw new CannotContinue(\sprintf('An agent is still working on #%d of %s. Stop it in its chat, or wait until it is done.', $other->number, $other->repository->name));
             }
         }
+    }
+
+    /**
+     * Whether an agent is at work on this ticket now, even if the app has given up on it.
+     */
+    public function isWorkingOn(Ticket $ticket): bool
+    {
+        $job = $this->jobs->last($ticket->id);
+
+        return null !== $job && $this->isWorking($ticket, $job);
+    }
+
+    /**
+     * @param array<string, scalar|null> $job
+     */
+    private function isWorking(Ticket $ticket, array $job): bool
+    {
+        $thread = $job['thread'] ?? $this->thread($ticket, $job)?->id;
+
+        return null !== $thread && $this->t3->isWorking((string) $thread);
+    }
+
+    /**
+     * Whether an agent was ever asked to build this ticket. Its branch exists then, and T3 would refuse to start another one.
+     */
+    public function hasBuilt(Ticket $ticket): bool
+    {
+        return null !== $this->jobs->last($ticket->id, AgentStep::Build->value);
     }
 
     /**
@@ -128,6 +156,7 @@ final readonly class AgentWork
     public function start(Ticket $ticket, AgentStep $step, string $commit, string $prompt, array $schema): Work
     {
         $this->requireAlone($ticket);
+        $prompt = self::withNote($ticket, $prompt);
         $setting = $this->setting($ticket, $step);
         $attempt = $this->attempt($ticket, $step);
         $job = $this->open($ticket, $step, $attempt, $commit, $prompt, $setting);
@@ -147,29 +176,59 @@ final readonly class AgentWork
     }
 
     /**
-     * Carries on in the thread that built the ticket, from the given commit of its branch.
+     * Carries on in the thread that built the ticket.
      *
+     * @param string|null          $commit where its branch is now. Null leaves the agent with what it has, pushed or not
      * @param array<string, mixed> $schema
      */
-    public function carryOn(Ticket $ticket, AgentStep $step, string $commit, string $prompt, array $schema): Work
+    public function carryOn(Ticket $ticket, AgentStep $step, ?string $commit, string $prompt, array $schema): Work
     {
-        $thread = $ticket->buildThread ?? throw new CannotContinue(\sprintf('The app does not know which thread built #%d.', $ticket->number));
+        try {
+            $thread = $this->buildThread($ticket);
+        } catch (ThreadGone) {
+            $thread = null;
+        }
+        if (null === $thread) {
+            return new Work(new Outcome(OutcomeKind::Failed, message: 'The chat that built this ticket is no longer in T3 Code, so no agent can carry on with it.'), (string) $commit);
+        }
+        if ($thread->status->isWorking() && !$thread->hasQuestion) {
+            throw new CannotContinue(\sprintf('The agent is still working on #%d. Wait until it is done, or stop it in its chat.', $ticket->number));
+        }
         $this->requireAlone($ticket);
         $setting = $this->setting($ticket, $step);
         // Someone else may have pushed. The agent would then look at its own old copy, and say that a real problem is not there.
-        $prompt = <<<PROMPT
+        $prompt = self::withNote($ticket, null === $commit ? $prompt : <<<PROMPT
             The branch {$ticket->branch()} is now at commit {$commit}. If your worktree is not at that commit, someone else pushed. Fetch the branch and move to it before you do anything else.
 
             {$prompt}
-            PROMPT;
+            PROMPT);
         // The thread keeps the model of its last job, so set it every time.
-        $this->t3->configure($thread, $setting->agent);
-        $runs = $this->t3->show($thread)->runs;
-        $job = $this->open($ticket, $step, $this->attempt($ticket, $step), $commit, $prompt, $setting, $thread, $runs);
+        $this->t3->configure($thread->id, $setting->agent);
+        // An answer to a question does not count as a new run.
+        $runs = $thread->hasQuestion ? $thread->runs - 1 : $thread->runs;
+        $job = $this->open($ticket, $step, $this->attempt($ticket, $step), $commit, $prompt, $setting, $thread->id, $runs);
 
-        $outcome = $this->t3->send($thread, $prompt, $schema, $setting->timeLimit);
+        $outcome = $this->t3->send($thread->id, $prompt, $schema, $setting->timeLimit);
 
-        return new Work($this->close($job, $this->waitOut($ticket, $job, $setting, $outcome, $schema)), $commit);
+        return new Work($this->close($job, $this->waitOut($ticket, $job, $setting, $outcome, $schema)), (string) $commit);
+    }
+
+    /**
+     * T3 does not say which thread it started if the app stopped waiting for it, so the ticket may not know.
+     */
+    private function buildThread(Ticket $ticket): ?Thread
+    {
+        if (null !== $ticket->buildThread) {
+            return $this->t3->show($ticket->buildThread);
+        }
+        $job = $this->jobs->last($ticket->id, AgentStep::Build->value);
+
+        return null === $job ? null : $this->thread($ticket, $job);
+    }
+
+    private static function withNote(Ticket $ticket, string $prompt): string
+    {
+        return null === $ticket->note ? $prompt : $prompt."\n\n# A note from the person in charge\n\nThis comes first where it says something else than the text above.\n\n".$ticket->note;
     }
 
     /**
@@ -347,7 +406,7 @@ final readonly class AgentWork
         return $setting ?? throw new CannotContinue(\sprintf('Choose an agent for the %s step first.', str_replace('_', ' ', $step->value)));
     }
 
-    private function open(Ticket $ticket, AgentStep $step, int $attempt, string $commit, string $prompt, StepSetting $setting, ?string $thread = null, ?int $runs = null): int
+    private function open(Ticket $ticket, AgentStep $step, int $attempt, ?string $commit, string $prompt, StepSetting $setting, ?string $thread = null, ?int $runs = null): int
     {
         $agent = $setting->agent;
 

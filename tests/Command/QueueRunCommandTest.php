@@ -87,12 +87,16 @@ final class QueueRunCommandTest extends KernelTestCase
             self::issue(5),
             ['out' => ['defaultBranchRef' => ['name' => 'main']]],
             ['out' => []],
+            ['out' => []],
+            self::issue(6, [5]),
         );
         $this->fake('t3', ['out' => ['threadId' => 'mcp:1', 'status' => 'completed', 'reply' => '', 'error' => null, 'output' => ['pr' => 0, 'summary' => '', 'undone' => '']]]);
 
         $said = $this->queue(Command::FAILURE, true);
 
-        self::assertStringContainsString('#5 is stuck: pr missing.', $said);
+        self::assertStringContainsString('#5 is stuck: pr missing. #6 is blocked by #5 (stuck).', $said);
+        self::assertStringContainsString('"issues\/5\/labels","-f","labels[]=needs-human"', str_replace('repos\/example\/shop\/', '', (string) file_get_contents($this->folder.'/gh.calls')));
+        self::assertSame([['number' => 5]], $this->database->select('SELECT number FROM ticket WHERE labelled'));
         self::assertSame(['7 done', '5 building', '5 stuck'], array_map(
             static fn (array $row): string => $row['number'].' '.$row['state'],
             $this->database->select('SELECT t.number, h.state FROM history h JOIN ticket t ON t.id = h.ticket_id ORDER BY h.id'),
@@ -116,13 +120,14 @@ final class QueueRunCommandTest extends KernelTestCase
             $this->ticket($number);
             $this->database->run('UPDATE ticket SET state = :state WHERE number = :number', ['state' => $state, 'number' => $number]);
         }
+        $this->database->run("UPDATE ticket SET stuck_reason = 'no_tests', stuck_in = 'testing', labelled = 1 WHERE number = 5");
         $this->fake('gh', self::issue(1, [2]), self::issue(2, [3]), self::issue(3, [1]), self::issue(4, [5, 7, 99, 1]), self::issue(6, open: false));
 
         $said = $this->queue(Command::FAILURE);
 
         self::assertStringContainsString('#1 is blocked by #2, which is blocked by #3, which is blocked by #1. That is a circle', $said);
         self::assertStringContainsString('#4 is blocked by #5 (stuck) and #7 (skipped) and #99 (not chosen for this project) and #1.', $said);
-        self::assertStringContainsString('#5 is stuck.', $said);
+        self::assertStringContainsString('#5 is stuck: no tests.', $said);
         self::assertStringContainsString('#6 was closed on GitHub', $said);
         self::assertStringNotContainsString('#2 is blocked', $said);
     }
@@ -147,7 +152,7 @@ final class QueueRunCommandTest extends KernelTestCase
         $jobs->finish($job, 'timed_out', null);
         $thread = static fn (string $status, int $questions = 0): array => ['out' => ['thread' => ['threadId' => 'mcp:1', 'title' => '', 'status' => $status, 'pendingRequestCount' => $questions]]];
 
-        $this->fake('gh', self::issue(6), self::issue(6));
+        $this->fake('gh', ['out' => []], self::issue(6), self::issue(6));
         $this->fake('t3', $thread('running'));
         self::assertStringContainsString('An agent is still working on #5 of example/shop.', $this->queue(Command::FAILURE));
         self::assertSame([['state' => 'waiting']], $this->database->select('SELECT state FROM ticket WHERE number = 6'));
@@ -159,6 +164,26 @@ final class QueueRunCommandTest extends KernelTestCase
             self::assertStringContainsString('Far enough.', $this->queue(Command::FAILURE));
             $this->database->run("UPDATE ticket SET state = 'waiting' WHERE number = 6");
         }
+    }
+
+    public function testThreeStuckTicketsInARowPauseTheQueue(): void
+    {
+        foreach ([5, 6, 7, 8] as $number) {
+            $this->ticket($number);
+        }
+        // T3 fails every build. One label cannot be set, which is no reason to stop.
+        $build = static fn (int $number): array => [self::issue($number), self::issue($number), ['out' => []], self::issue($number), ['out' => ['defaultBranchRef' => ['name' => 'main']]]];
+        $label = ['out' => []];
+        $this->fake('gh', ...$build(5), ...[['exit' => 1, 'err' => 'HTTP 502']], ...$build(6), ...[$label, $label], ...$build(7), ...[$label]);
+        $failed = static fn (int $number): array => ['exit' => 1, 'out' => ['threadId' => 'mcp:'.$number, 'status' => 'failed', 'reply' => null, 'error' => 'Broken.']];
+        $this->fake('t3', $failed(5), $failed(6), $failed(7));
+
+        $said = $this->queue(Command::FAILURE);
+
+        self::assertStringContainsString('Three tickets in a row got stuck.', $said);
+        self::assertStringContainsString('#5 is stuck: agent failed. #6 is stuck: agent failed. #7 is stuck: agent failed.', $said);
+        self::assertSame([['state' => 'waiting']], $this->database->select('SELECT state FROM ticket WHERE number = 8'));
+        self::assertStringContainsString('Three tickets', $this->queue(Command::FAILURE), 'It stays paused.');
     }
 
     public function testNothingLeftToDo(): void

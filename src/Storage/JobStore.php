@@ -105,6 +105,19 @@ final readonly class JobStore
     }
 
     /**
+     * The ticket's last job that an agent really got.
+     *
+     * @return array<string, scalar|null>|null
+     */
+    public function last(int $ticketId, ?string $step = null): ?array
+    {
+        return $this->database->select(
+            "SELECT * FROM job WHERE ticket_id = :ticket AND step = COALESCE(:step, step) AND COALESCE(outcome, '') NOT IN ('never_started', 'refused') ORDER BY id DESC LIMIT 1",
+            ['ticket' => $ticketId, 'step' => $step],
+        )[0] ?? null;
+    }
+
+    /**
      * The last job of every other ticket, if its agent could still be at work: the app gave up on it, or never heard back.
      *
      * @return list<array<string, scalar|null>>
