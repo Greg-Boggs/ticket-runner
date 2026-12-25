@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Command;
 
 use App\Go\StopAt;
+use App\Project\Reorder;
 use App\Runner\AgentStep;
 use App\Runner\Happening;
 use App\Runner\StepSetting;
@@ -132,6 +133,18 @@ final class QueueRunCommandTest extends KernelTestCase
         self::assertStringContainsString('#5 is stuck: no tests.', $said);
         self::assertStringContainsString('#6 was closed on GitHub', $said);
         self::assertStringNotContainsString('#2 is blocked', $said);
+    }
+
+    public function testTheOrderDecidesWhatRunsNext(): void
+    {
+        foreach ([5, 6, 7] as $number) {
+            $this->ticket($number);
+        }
+        new Reorder($this->database, $this->projects, new TicketStore($this->database, new MockClock()))->move($this->project, 7, 5);
+        $this->fake('gh', self::issue(7, [9]), self::issue(5), ['exit' => 1, 'err' => 'Enough.']);
+        $this->queue(Command::FAILURE);
+        preg_match_all('/"issue","view","(\d+)"/', (string) file_get_contents($this->folder.'/gh.calls'), $asked);
+        self::assertSame(['7', '5', '5'], $asked[1]);
     }
 
     public function testABlockerThatWasJustClosedIsAskedAboutAgain(): void

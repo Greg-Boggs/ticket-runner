@@ -2,12 +2,13 @@
 
 {% block title %}{{ project.name }}{% endblock %}
 
-{% block scripts %}<script src="/now.js" type="module"></script>{% endblock %}
+{% block scripts %}<script src="/order.js" type="module"></script>{% endblock %}
 
 {% block body %}
     <h1>{{ project.name }}</h1>
     <p class="dim"><a href="https://github.com/{{ project.repository.name }}">{{ project.repository.name }}</a>, as {{ project.repository.account }}</p>
     {% if moved %}<p class="notice" role="alert">Nothing was done, because things had moved on since you opened the page. This is how it is now.</p>{% endif %}
+    <p id="refused" class="notice" role="alert"{{ refused|default ? '' : ' hidden' }}>{{ refused|default }}</p>
     {{ include('_live.html.twig', {template: 'project/_now.html.twig', from: path('project_now', {project: project.id})}) }}
     <p><a class="button" href="{{ path('project_choose', {project: project.id}) }}">Choose tickets</a></p>
 {% endblock %}

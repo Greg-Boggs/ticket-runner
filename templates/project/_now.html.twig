@@ -2,7 +2,7 @@
 {% macro tickets(epic, project, zone) %}
     <ul class="rows queue">
         {% for ticket in epic.tickets %}
-            <li>
+            <li{% if ticket.move is defined %} data-waiting="{{ ticket.number }}"{% endif %}>
                 <span class="tag {{ ticket.tag }}">{{ ticket.tag|capitalize }}</span>
                 <div class="what">
                     <a id="ticket-{{ ticket.number }}" href="{{ path('ticket', {project: project.id, number: ticket.number}) }}">#{{ ticket.number }} {{ ticket.title }}</a>
@@ -17,6 +17,13 @@
                         {% if ticket.chat %}<a id="chat-{{ ticket.number }}" class="button quiet" href="{{ path('ticket_thread', {project: project.id, number: ticket.number, job: ticket.chat}) }}">Open chat<span class="unseen"> of #{{ ticket.number }}</span></a>{% endif %}
                         {% if ticket.prNumber %}<a id="pr-{{ ticket.number }}" class="button quiet" href="https://github.com/{{ project.repository.name }}/pull/{{ ticket.prNumber }}">PR #{{ ticket.prNumber }}</a>{% endif %}
                     </div>
+                {% endif %}
+                {% if ticket.move is defined %}
+                    <form class="move" action="{{ path('project_move', {project: project.id, number: ticket.number}) }}" method="post">
+                        <span class="grip" draggable="true" aria-hidden="true" title="Drag to move">⠿</span>
+                        <button id="up-{{ ticket.number }}" class="quiet" name="before" value="{{ ticket.move.up }}" title="Move up"{{ ticket.move.up is null ? ' disabled' }}><span aria-hidden="true">↑</span><span class="unseen">Move #{{ ticket.number }} up</span></button>
+                        <button id="down-{{ ticket.number }}" class="quiet" name="before" value="{{ ticket.move.down }}" title="Move down"{{ ticket.move.down is null ? ' disabled' }}><span aria-hidden="true">↓</span><span class="unseen">Move #{{ ticket.number }} down</span></button>
+                    </form>
                 {% endif %}
                 {% if ticket.tag == 'stuck' %}{{ include('ticket/_decide.html.twig', {project: project.id, number: ticket.number, rows: 2, to_queue: true}) }}{% endif %}
             </li>

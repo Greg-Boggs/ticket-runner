@@ -94,7 +94,7 @@ final readonly class ProjectStore
     public function tickets(int $projectId): array
     {
         return $this->database->select(
-            'SELECT t.id, t.number, t.title, t.state, t.stuck_reason, t.test_fixes, t.conflict_fixes, t.pr_number, t.blocked_by, t.epic_number, e.title AS epic_title, NOT ('.self::NOT_STARTED.') AS started
+            'SELECT t.id, t.number, t.title, t.state, t.stuck_reason, t.test_fixes, t.conflict_fixes, t.pr_number, t.blocked_by, t.position, t.epic_number, e.title AS epic_title, NOT ('.self::NOT_STARTED.') AS started
              FROM ticket t LEFT JOIN epic e ON e.project_id = t.project_id AND e.number = t.epic_number
              WHERE t.project_id = :project ORDER BY t.epic_number IS NULL, t.epic_number, t.position',
             ['project' => $projectId],

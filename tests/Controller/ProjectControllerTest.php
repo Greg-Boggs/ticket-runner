@@ -214,8 +214,8 @@ final class ProjectControllerTest extends WebTestCase
         self::assertSame('Stopped #4 Ticket 4 Fixing tests, try 2 of 3 Open chat of #4 PR #104', $rows[1]);
         self::assertStringStartsWith('Stuck #5 Ticket 5 Agent asked question Which <b>one</b>? Note for the agent', $rows[2]);
         self::assertSame(3, $page->filter('section li')->eq(2)->filter('button[name=choice]')->count());
-        self::assertSame('Waiting #6 Ticket 6 Blocked by #5, Other/repo#9', $rows[3], 'A blocker that is done here is not one any more.');
-        self::assertSame('Waiting #7 Ticket 7', $rows[4]);
+        self::assertSame('Waiting #6 Ticket 6 Blocked by #5, Other/repo#9 ⠿ ↑Move #6 up ↓Move #6 down', $rows[3], 'A blocker that is done here is not one any more.');
+        self::assertSame('Waiting #7 Ticket 7 ⠿ ↑Move #7 up ↓Move #7 down', $rows[4]);
         self::assertSelectorNotExists('#now .notice');
         self::assertSelectorTextSame('#go', 'Carry on with #4');
         self::assertSelectorExists('[data-say="#4: Fixing tests, try 2 of 3"]');
@@ -289,6 +289,54 @@ final class ProjectControllerTest extends WebTestCase
         self::assertFalse($go->get($project)->going);
 
         $this->client->request('POST', '/projects/1/go', ['action' => 'go', 'until' => 'never']);
+        self::assertResponseStatusCodeSame(400);
+    }
+
+    public function testMovingAWaitingTicket(): void
+    {
+        $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        foreach ([1 => 10, 2 => 10, 3 => 10, 4 => 10, 5 => 10, 6 => 20] as $number => $epic) {
+            $this->projects->addTicket($project, $number, 'Ticket '.$number, $epic);
+        }
+        $this->database->run("UPDATE ticket SET state = CASE number WHEN 1 THEN 'done' ELSE 'stuck' END, stuck_reason = CASE number WHEN 3 THEN 'agent_failed' END, stuck_in = CASE number WHEN 3 THEN 'building' END WHERE number IN (1, 3)");
+        $tickets = new TicketStore($this->database, new MockClock());
+        $tickets->blockedBy((int) $this->projects->findTicket($project, 5), ['#1', '#4']);
+
+        $page = $this->client->request('GET', '/projects/1');
+        self::assertSame(['2', '4', '5'], $page->filter('[data-waiting]')->each(static fn ($row): string => (string) $row->attr('data-waiting')), 'The only waiting ticket of an epic has nowhere to go.');
+        self::assertSelectorExists('#up-2[disabled]');
+        self::assertSelectorExists('#down-5[disabled]');
+        self::assertSelectorTextSame('#go', 'Start #2');
+        $go = $page->selectButton('go')->form();
+
+        $this->client->submitForm('down-2');
+        self::assertResponseRedirects('/projects/1', 303);
+        self::assertSame([1, 4, 3, 2, 5, 6], $this->chosen($project), 'The others stay where they are.');
+        $this->client->request('POST', '/projects/1/tickets/2/move', ['before' => '5']);
+        self::assertSame([1, 4, 3, 2, 5, 6], $this->chosen($project), 'The same move again changes nothing.');
+        $this->client->request('GET', '/projects/1');
+        self::assertSelectorTextSame('#go', 'Start #4');
+        $this->client->submit($go);
+        self::assertResponseRedirects('/projects/1?moved=1', 303, 'That button said that it starts another ticket.');
+
+        foreach ([
+            [5, 4, '#5 was not moved, because it is blocked by #4 and cannot go ahead of it.'],
+            [4, 0, '#4 was not moved, because it blocks #5 and cannot go after it.'],
+            [1, 0, '#1 cannot be moved, because it is not waiting any more.'],
+            [3, 0, '#3 cannot be moved, because it is not waiting any more.'],
+            [2, 1, '#2 was not moved, because #1 is not waiting in the same epic any more.'],
+            [2, 6, '#2 was not moved, because #6 is not waiting in the same epic any more.'],
+        ] as [$number, $before, $reason]) {
+            $this->client->request('POST', '/projects/1/tickets/'.$number.'/move', ['before' => (string) $before]);
+            self::assertResponseStatusCodeSame(409);
+            self::assertSelectorTextSame('#refused', $reason);
+            self::assertSame([1, 4, 3, 2, 5, 6], $this->chosen($project));
+        }
+
+        $tickets->blockedBy((int) $this->projects->findTicket($project, 4), ['#2']);
+        $this->client->request('POST', '/projects/1/tickets/5/move', ['before' => '2']);
+        self::assertSame([1, 4, 3, 5, 2, 6], $this->chosen($project), 'That #4 already came before its blocker is no reason to refuse another move.');
+        $this->client->request('POST', '/projects/1/tickets/5/move');
         self::assertResponseStatusCodeSame(400);
     }
 

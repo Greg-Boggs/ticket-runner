@@ -10,9 +10,11 @@ use App\Go\GoAction;
 use App\Go\GoButton;
 use App\Go\StopAt;
 use App\LocalTimeZone;
+use App\Project\CannotMove;
 use App\Project\InvalidProject;
 use App\Project\NewProject;
 use App\Project\Project;
+use App\Project\Reorder;
 use App\Storage\GoStore;
 use App\Storage\ProjectStore;
 use App\View\QueueView;
@@ -99,6 +101,26 @@ final class ProjectController extends AbstractController
         $done = $this->go->press($project, $request->request->getString('token'), $stopAt, $action);
 
         return $this->redirectToRoute('project', ['project' => $project] + ($done ? [] : ['moved' => 1]), Response::HTTP_SEE_OTHER);
+    }
+
+    /**
+     * A move says which ticket it goes in front of, so sending it twice does no harm.
+     */
+    #[Route('/{project<\d+>}/tickets/{number<\d+>}/move', name: '_move', methods: ['POST'])]
+    public function move(int $project, int $number, Request $request, Reorder $reorder): Response
+    {
+        $this->project($project);
+        $before = $request->request->getString('before');
+        if (!ctype_digit($before)) {
+            throw new BadRequestHttpException();
+        }
+        try {
+            $reorder->move($project, $number, (int) $before);
+        } catch (CannotMove $e) {
+            return $this->render('project/page.html.twig', $this->data($project) + ['moved' => false, 'refused' => $e->getMessage()], new Response(status: Response::HTTP_CONFLICT));
+        }
+
+        return $this->redirectToRoute('project', ['project' => $project], Response::HTTP_SEE_OTHER);
     }
 
     #[Route('/{project<\d+>}/tickets', name: '_choose', methods: ['GET', 'POST'])]
