@@ -91,14 +91,15 @@ final readonly class GoStore
     }
 
     /**
-     * Changes with everything that happens to the project's tickets and with their order, so a page can say what it was showing.
+     * Changes with everything that happens to the project's tickets, with their order and with the plan, so a page can say what it was showing.
      */
     public function version(int $projectId): string
     {
         $row = $this->database->select(
             "SELECT (SELECT COALESCE(MAX(h.id), 0) FROM history h JOIN ticket t ON t.id = h.ticket_id WHERE t.project_id = :project) AS history,
                     (SELECT GROUP_CONCAT(number || ':' || position || ':' || COALESCE(epic_number, 0) ORDER BY id) FROM ticket WHERE project_id = :project) AS tickets,
-                    (SELECT go_change FROM project WHERE id = :project) AS change",
+                    (SELECT go_change FROM project WHERE id = :project) AS change,
+                    (SELECT plan FROM project WHERE id = :project) AS plan",
             ['project' => $projectId],
         )[0] ?? [];
 

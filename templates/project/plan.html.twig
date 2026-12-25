@@ -1,0 +1,33 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ problem ? 'Problem: ' }}Plan of {{ project.name }}{% endblock %}
+
+{% block scripts %}<script src="/forms.js" type="module"></script><script src="/plan.js" type="module"></script>{% endblock %}
+
+{% block body %}
+    <h1>Plan of {{ project.name }}</h1>
+    <p>Say what you want to have built. The project’s docs, epics and tickets are made from this. Nothing starts when you save.</p>
+    {% if has_tickets %}
+        <p class="notice">This project already has its tickets, so the plan is not used.</p>
+    {% else %}
+        <p>Are the epics and tickets on GitHub already? Then you need no plan. <a href="{{ path('project_choose', {project: project.id}) }}">Choose tickets</a></p>
+    {% endif %}
+    <form action="{{ path('project_plan', {project: project.id}) }}" method="post">
+        <div class="field" hidden>
+            <label for="plan-file">Pick a file</label>
+            <input type="file" id="plan-file" accept=".md,.markdown,.txt,text/plain,text/markdown" aria-describedby="plan-file-help">
+            <p class="dim" id="plan-file-help">Markdown or plain text. It goes into the box below, where you can change it.</p>
+        </div>
+        <div class="field">
+            <label for="plan">Your plan</label>
+            {# A browser drops one line break right after the tag, so there is one more. #}
+            <textarea class="prompt" id="plan" name="plan" rows="16" maxlength="{{ max }}" required{% if problem %} aria-invalid="true" aria-describedby="plan-problem" autofocus{% endif %}>
+{{ plan }}</textarea>
+            {% if problem %}<p class="problem" id="plan-problem">{{ problem }}</p>{% endif %}
+            <p id="plan-said" role="status"></p>
+            <button type="button" class="quiet" id="plan-undo" hidden>Put my earlier text back</button>
+        </div>
+        <button type="submit" data-busy="Saving…">Save plan</button>
+        <a class="button quiet" href="{{ path('project', {project: project.id}) }}">Cancel</a>
+    </form>
+{% endblock %}

@@ -82,7 +82,7 @@ The wireframe shows all three. The line at the top lets you jump to any point in
 
 ### Setup
 
-You choose the repository, then paste a plan or pick a file. Below that is the list of steps. Open a step to edit its prompt in a text box and set its time limit.
+You choose the repository when you add the project. Next you paste a plan or pick a file, on a page of its own, so that you can do it while T3 is not running. The Setup page has the list of steps. Open a step to edit its prompt in a text box and set its time limit.
 
 **You choose the agent for each step, on this screen.** Each step has three menus: agent, model and effort. The list of steps shows every choice at a glance, and one button copies a choice to every step. The menus offer what your T3 has available, so nothing is hard-coded to Claude or Codex. Model names come from a file T3 keeps. The app asks T3 about each one, shows only those that you have, and asks again once a day or when you say so. T3 itself checks each choice before it is saved. If T3 stops offering a model that you chose, Setup says so and Go stays off until you pick another. You can change a choice while the queue runs, and it applies from the next job. The steps that fix tests, the review or a merge conflict carry on in the chat that built the ticket, so they start as "same as Do the ticket". They can also use another agent, which then reads the same chat.
 

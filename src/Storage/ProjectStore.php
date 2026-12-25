@@ -6,6 +6,7 @@ namespace App\Storage;
 
 use App\GitHub\Epic;
 use App\GitHub\Repository;
+use App\Go\StopAt;
 use App\Project\Project;
 use App\Runner\CannotContinue;
 use Psr\Clock\ClockInterface;
@@ -26,6 +27,8 @@ final readonly class ProjectStore
             'folder' => $folder,
             'github_account' => $githubAccount,
             'allow_no_tests' => $allowNoTests,
+            // The first thing to stop at is the PR with the docs.
+            'stop_at' => StopAt::Pr->value,
             'created_at' => $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.v\Z'),
         ]);
     }
@@ -132,6 +135,18 @@ final readonly class ProjectStore
                 ['project' => $projectId],
             );
         });
+    }
+
+    public function plan(int $projectId): ?string
+    {
+        $plan = $this->database->select('SELECT plan FROM project WHERE id = :id', ['id' => $projectId])[0]['plan'] ?? null;
+
+        return null === $plan ? null : (string) $plan;
+    }
+
+    public function savePlan(int $projectId, string $plan): void
+    {
+        $this->database->run('UPDATE project SET plan = :plan WHERE id = :id', ['id' => $projectId, 'plan' => $plan]);
     }
 
     /**
