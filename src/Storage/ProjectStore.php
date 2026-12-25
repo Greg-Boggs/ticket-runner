@@ -6,6 +6,7 @@ namespace App\Storage;
 
 use App\GitHub\Epic;
 use App\GitHub\Repository;
+use App\Go\StartAt;
 use App\Go\StopAt;
 use App\Project\Project;
 use App\Runner\CannotContinue;
@@ -143,7 +144,7 @@ final readonly class ProjectStore
     }
 
     /**
-     * Adds an epic that the app made from the docs.
+     * Adds an epic that the app made from the docs, or that was there and needs its tickets.
      */
     public function addEpic(int $projectId, int $number, string $title): void
     {
@@ -154,7 +155,7 @@ final readonly class ProjectStore
     }
 
     /**
-     * The epics that the app made from the docs, in the order in which they have to be built. One that you closed or took all
+     * The epics that the app made from the docs or wrote the tickets for, in the order in which they have to be built. One that you closed or took all
      * tickets out of does not count.
      *
      * @return array<int, string> the titles, by number
@@ -174,16 +175,26 @@ final readonly class ProjectStore
         return $epics;
     }
 
-    /**
-     * Whether the docs were ever split into epics.
-     */
-    public function isSplit(int $projectId): bool
+    public function startAt(int $projectId): StartAt
     {
-        return [] !== $this->database->select('SELECT 1 FROM epic WHERE project_id = :project AND planned LIMIT 1', ['project' => $projectId]);
+        return StartAt::from((string) ($this->database->select('SELECT start_at FROM project WHERE id = :id', ['id' => $projectId])[0]['start_at'] ?? StartAt::Docs->value));
+    }
+
+    public function start(int $projectId, StartAt $startAt): void
+    {
+        $this->database->run('UPDATE project SET start_at = :start WHERE id = :id', ['id' => $projectId, 'start' => $startAt->value]);
     }
 
     /**
-     * The first epic that the app made and that still needs its tickets. If you chose tickets of it yourself, it has them.
+     * Whether the docs were ever split into epics, or never will be because you started with the report.
+     */
+    public function isSplit(int $projectId): bool
+    {
+        return StartAt::Report === $this->startAt($projectId) || [] !== $this->database->select('SELECT 1 FROM epic WHERE project_id = :project AND planned LIMIT 1', ['project' => $projectId]);
+    }
+
+    /**
+     * The first epic that still needs its tickets from the app. If you chose tickets of it yourself, it has them.
      */
     public function epicWithoutTickets(int $projectId): ?int
     {

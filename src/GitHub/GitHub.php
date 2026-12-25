@@ -146,7 +146,7 @@ final readonly class GitHub
                         );
                     }
                 }
-                $epics[] = new Epic($number, self::text($epic, 'title'), $tickets);
+                $epics[] = new Epic($number, self::text($epic, 'title'), $tickets, 0 === self::int($subIssues, 'totalCount'));
             }
         }
 

@@ -83,11 +83,15 @@ final class GitHubTest extends TestCase
                 $issue(6, ['labels' => ['nodes' => [['name' => 'epic']]]]),
             ]),
             $page(6, [$issue(7, ['author' => ['login' => 'someone']])]),
+            $page(8, [$issue(9, ['state' => 'CLOSED'])]),
+            $page(10, []),
         ]]);
 
         self::assertEquals([
             new Epic(1, 'Epic 1', [new SubIssue(3, 'Ticket 3', null, ['#9', 'an issue that GitHub did not show'])]),
             new Epic(6, 'Epic 6', [new SubIssue(7, 'Ticket 7', 'someone')]),
+            new Epic(8, 'Epic 8', []),
+            new Epic(10, 'Epic 10', [], true),
         ], $this->github()->epics(new Repository('example/shop', 'home')));
     }
 

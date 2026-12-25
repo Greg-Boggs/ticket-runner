@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Git\GitException;
+use App\GitHub\Epic;
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
 use App\Go\GoAction;
 use App\Go\GoButton;
+use App\Go\StartAt;
 use App\Go\StopAt;
 use App\LocalTimeZone;
 use App\Project\CannotMove;
@@ -107,7 +109,7 @@ final class ProjectController extends AbstractController
     #[Route('/{project<\d+>}/go', name: '_go', methods: ['POST'])]
     public function go(int $project, Request $request): Response
     {
-        $this->project($project);
+        $found = $this->project($project);
         $action = GoAction::tryFrom($request->request->getString('action'));
         // The menu is not there when everything is done, but you can still send notes.
         $stopAt = StopAt::tryFrom($request->request->getString('until')) ?? (GoAction::Back === $action ? StopAt::Pr : null);
@@ -121,7 +123,29 @@ final class ProjectController extends AbstractController
 
             return $this->redirectToRoute('review', ['project' => $project, $done ? 'sent' : 'moved' => 1], Response::HTTP_SEE_OTHER);
         }
-        $done = $this->go->press($project, $token, $stopAt, $action);
+        $start = $request->request->getString('start');
+        $startAt = '' === $start ? StartAt::Docs : StartAt::tryFrom($start) ?? throw new BadRequestHttpException();
+        $epics = [];
+        // The menu is only there before the first Go. An older page that still has it is turned down below.
+        if ('' !== $start && [] === $this->projects->tickets($project)) {
+            if (StartAt::Build === $startAt) {
+                return $this->redirectToRoute('project_choose', ['project' => $project], Response::HTTP_SEE_OTHER);
+            }
+            if (StartAt::Docs === $startAt && null === $this->projects->plan($project)) {
+                return $this->redirectToRoute('project_plan', ['project' => $project], Response::HTTP_SEE_OTHER);
+            }
+            if (StartAt::Tickets === $startAt) {
+                try {
+                    $epics = array_values(array_filter($this->gitHub->epics($found->repository), static fn (Epic $epic): bool => $epic->isEmpty));
+                } catch (GitHubException $e) {
+                    return $this->refuse($project, 'The epics could not be read from GitHub. '.$e->getMessage(), Response::HTTP_BAD_GATEWAY);
+                }
+                if ([] === $epics) {
+                    return $this->refuse($project, 'There is no open epic without tickets on GitHub. An epic is an issue with the label "epic". If the tickets are there already, start with "Build tickets".');
+                }
+            }
+        }
+        $done = $this->go->press($project, $token, $stopAt, $action, $startAt, $epics);
 
         return $this->redirectToRoute('project', ['project' => $project] + ($done ? [] : ['moved' => 1]), Response::HTTP_SEE_OTHER);
     }
@@ -140,7 +164,7 @@ final class ProjectController extends AbstractController
         try {
             $reorder->move($project, $number, (int) $before);
         } catch (CannotMove $e) {
-            return $this->render('project/page.html.twig', $this->data($project) + ['moved' => false, 'refused' => $e->getMessage()], new Response(status: Response::HTTP_CONFLICT));
+            return $this->refuse($project, $e->getMessage());
         }
 
         return $this->redirectToRoute('project', ['project' => $project], Response::HTTP_SEE_OTHER);
@@ -200,7 +224,7 @@ final class ProjectController extends AbstractController
             'file' => '' === $file ? $planFiles->likely($files) : $file,
             'loaded' => $loaded,
             'file_problem' => $fileProblem,
-            'has_docs' => 'docs' === ($this->projects->tickets($project)[0]['kind'] ?? null),
+            'has_docs' => StartAt::Docs === $this->projects->startAt($project) && 'docs' === ($this->projects->tickets($project)[0]['kind'] ?? null),
             'has_tickets' => [] !== $this->projects->tickets($project),
         ], new Response(status: null === $problem ? 200 : 422));
     }
@@ -241,6 +265,11 @@ final class ProjectController extends AbstractController
             'gone' => array_filter($gone, static fn (array $row): bool => 1 !== $row['started'] && 'docs' !== $row['kind']),
             'problem' => $problem,
         ], new Response(status: null === $problem ? 200 : 502));
+    }
+
+    private function refuse(int $project, string $why, int $status = Response::HTTP_CONFLICT): Response
+    {
+        return $this->render('project/page.html.twig', $this->data($project) + ['moved' => false, 'refused' => $why], new Response(status: $status));
     }
 
     private function project(int $id): Project

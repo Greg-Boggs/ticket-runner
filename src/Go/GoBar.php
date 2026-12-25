@@ -11,6 +11,7 @@ final readonly class GoBar
 {
     /**
      * @param list<GoChoice> $choices
+     * @param list<GoStart>  $starts  what a new project can start with. Empty once it has started, or while Go is off
      */
     public function __construct(
         public bool $isGoing,
@@ -18,6 +19,7 @@ final readonly class GoBar
         public StopAt $stopAt,
         public array $choices,
         public string $token,
+        public array $starts = [],
     ) {
     }
 

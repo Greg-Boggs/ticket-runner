@@ -1,8 +1,20 @@
 <form class="go" id="go-form" data-part="go" action="{{ path('project_go', {project: project.id}) }}" method="post">
     {% set now = bar.choice(bar.stopAt) %}
+    {% set go %}<button id="go" name="action" value="{{ bar.isGoing ? 'pause' : 'go' }}" data-action="{{ bar.isGoing ? 'pause' : 'go' }}" data-button="{{ now.button }}"{{ bar.isOn ? '' : ' data-off disabled' }}>{{ now.button }}</button>{% endset %}
     <input type="hidden" name="token" value="{{ bar.token }}">
     <div class="choices">
-        <button id="go" name="action" value="{{ bar.isGoing ? 'pause' : 'go' }}" data-action="{{ bar.isGoing ? 'pause' : 'go' }}" data-button="{{ now.button }}"{{ bar.isOn ? '' : ' data-off disabled' }}>{{ now.button }}</button>
+        {% if bar.starts %}
+            <div class="until">
+                <label for="start">Start with</label>
+                <select id="start" name="start" aria-describedby="says">
+                    {% for start in bar.starts %}
+                        <option value="{{ start.startAt.value }}"{% for until, sentence in start.sentences %} data-{{ until }}="{{ sentence }}"{% endfor %}>{{ start.startAt.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        {% else %}
+            {{ go }}
+        {% endif %}
         {% if bar.isOn %}
             <div class="until">
                 <label for="until">until</label>
@@ -12,6 +24,7 @@
                     {% endfor %}
                 </select>
             </div>
+            {% if bar.starts %}{{ go }}{% endif %}
             {% if bar.isGoing %}<button id="change" class="quiet" name="action" value="change">Change where it stops</button>{% endif %}
         {% endif %}
     </div>

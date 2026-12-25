@@ -13,6 +13,8 @@ final readonly class Epic
         public int $number,
         public string $title,
         public array $tickets,
+        /** Whether it has no sub-issues at all, not even closed ones. */
+        public bool $isEmpty = false,
     ) {
     }
 }

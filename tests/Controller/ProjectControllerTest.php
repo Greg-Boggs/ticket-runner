@@ -27,6 +27,7 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DomCrawler\Crawler;
+use Symfony\Component\DomCrawler\Form;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
@@ -117,7 +118,7 @@ final class ProjectControllerTest extends WebTestCase
     {
         $this->projects->add('Shop', 'example/shop', '/shop', 'home');
         $this->client->request('GET', '/projects/1');
-        self::assertSelectorTextSame('#go[disabled]', 'Add a plan first');
+        self::assertSelectorTextSame('#go[disabled]', 'Choose agents first');
         $this->client->request('GET', '/projects/1/plan');
         self::assertResponseIsSuccessful();
         $this->client->submitForm('Save plan', ['plan' => "  \n"]);
@@ -134,7 +135,8 @@ final class ProjectControllerTest extends WebTestCase
         self::assertSelectorTextSame('#go[disabled]', 'Choose agents first');
         $this->chooseAgents(1);
         $this->client->request('GET', '/projects/1');
-        self::assertSelectorTextSame('#go:not([disabled])', 'Write the docs');
+        self::assertSelectorTextSame('#go:not([disabled])', 'Go');
+        self::assertSelectorTextSame('#start option:first-child', 'Write the docs');
 
         $this->client->request('POST', '/projects/1/plan', ['plan' => str_repeat('é', 500_001)]);
         self::assertResponseStatusCodeSame(422);
@@ -453,6 +455,45 @@ final class ProjectControllerTest extends WebTestCase
         self::assertFalse($go->get($project)->going);
 
         $this->client->request('POST', '/projects/1/go', ['action' => 'go', 'until' => 'never']);
+        self::assertResponseStatusCodeSame(400);
+    }
+
+    public function testAProjectThatIsUnderWayStartsAtALaterStep(): void
+    {
+        $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->chooseAgents($project);
+        $go = new GoStore($this->database);
+        $page = $this->client->request('GET', '/projects/1');
+        self::assertSame(['Write the docs', 'Create the epics', 'Create the tickets', 'Build tickets', 'Write the report'], $page->filter('#start option')->each(static fn (Crawler $option): string => $option->text()));
+        $form = static fn (string $start): Form => $page->selectButton('go')->form(['start' => $start, 'until' => 'epic']);
+
+        $this->client->submit($form('docs'));
+        self::assertResponseRedirects('/projects/1/plan', 303);
+        $this->client->submit($form('build'));
+        self::assertResponseRedirects('/projects/1/tickets', 303);
+
+        $this->fake('gh', ['exit' => 1, 'err' => 'No connection.'], self::epics([5 => [6 => 'Six']]), self::epics([5 => [6 => 'Six'], 8 => []]));
+        $this->client->submit($form('tickets'));
+        self::assertResponseStatusCodeSame(502);
+        self::assertSelectorTextContains('#refused', 'No connection.');
+        $this->client->submit($form('tickets'));
+        self::assertResponseStatusCodeSame(409);
+        self::assertSelectorTextContains('#refused', 'no open epic without tickets');
+        self::assertFalse($go->get($project)->going);
+
+        $this->client->submit($form('tickets'));
+        self::assertResponseRedirects('/projects/1', 303);
+        self::assertTrue($go->get($project)->going);
+        self::assertSame([8 => 'Epic 8'], $this->projects->plannedEpics($project), 'The other one has tickets.');
+        $this->client->followRedirect();
+        self::assertSelectorNotExists('#start');
+
+        $this->client->submit($form('epics'));
+        self::assertResponseRedirects('/projects/1?moved=1', 303, 'It has started since.');
+        $this->projects->addTicket($project, 1, 'Create the tickets of the epics', null, true);
+        $this->client->request('GET', '/projects/1/plan');
+        self::assertSelectorTextContains('.notice', 'did not start with the docs');
+        $this->client->request('POST', '/projects/1/go', ['action' => 'go', 'until' => 'pr', 'start' => 'nowhere']);
         self::assertResponseStatusCodeSame(400);
     }
 

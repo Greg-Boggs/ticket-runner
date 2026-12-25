@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Tests\Go;
 
+use App\GitHub\Epic;
 use App\Go\GoAction;
 use App\Go\GoButton;
+use App\Go\GoStart;
+use App\Go\StartAt;
 use App\Go\StopAt;
 use App\Runner\AgentStep;
 use App\Runner\StepSetting;
@@ -58,7 +61,7 @@ final class GoButtonTest extends TestCase
     {
         $this->projects->savePlan(1, 'A plan');
         $button = fn (): string => $this->button->bar(1)->choice(StopAt::Pr)->button;
-        self::assertSame('Write the docs', $button(), 'Nobody has looked yet.');
+        self::assertSame('Go', $button(), 'Nobody has looked yet.');
 
         $this->ready->save(new Readiness([new Problem('One.', 'a')], accounts: ['someone']));
         self::assertFalse($this->button->bar(1)->isOn);
@@ -106,7 +109,6 @@ final class GoButtonTest extends TestCase
 
     public function testTheButtonIsOffWhenThereIsNothingToDo(): void
     {
-        self::assertFalse($this->button->bar(1)->isOn);
         $this->tickets('10/1/done 10/2/skipped');
         self::assertSame('Write the report', $this->button->bar(1)->choice(StopAt::Pr)->button, 'The last ticket may have been skipped after Go stopped.');
         $reviews = new ReviewStore($this->database, new MockClock());
@@ -177,11 +179,13 @@ final class GoButtonTest extends TestCase
 
     public function testAPlanStartsWithTheDocs(): void
     {
-        self::assertSame('Add a plan first', $this->button->bar(1)->choice(StopAt::Pr)->button);
+        $bar = $this->button->bar(1);
+        self::assertStringContainsString('page where you add it', $bar->choice(StopAt::Pr)->sentence);
+        self::assertFalse($this->button->press(1, $bar->token, StopAt::Pr, GoAction::Go), 'There is no plan yet.');
         $this->projects->savePlan(1, 'A shop.');
         $bar = $this->button->bar(1);
         self::assertTrue($bar->isOn);
-        self::assertSame('Write the docs', $bar->choice(StopAt::Pr)->button);
+        self::assertSame(StartAt::cases(), array_map(static fn (GoStart $start): StartAt => $start->startAt, $bar->starts));
         self::assertStringContainsString('stops when their PR is ready', $bar->choice(StopAt::Pr)->sentence);
         self::assertStringContainsString('without waiting for you', $bar->choice(StopAt::Project)->sentence);
 
@@ -227,6 +231,55 @@ final class GoButtonTest extends TestCase
         // You chose tickets yourself.
         $this->projects->addTicket(1, 11, 'Ticket 11', 10);
         self::assertSame('Start epic 1', $this->button->bar(1)->choice(StopAt::Pr)->button, 'The docs are not an epic.');
+    }
+
+    /**
+     * @return iterable<string, array{StartAt, string, string}>
+     */
+    public static function laterSteps(): iterable
+    {
+        yield 'epics' => [StartAt::Epics, 'Create the epics', 'It creates the epics and their tickets'];
+        yield 'tickets' => [StartAt::Tickets, 'Create the tickets', 'It creates the tickets of each epic'];
+        yield 'report' => [StartAt::Report, 'Write the report', 'An agent writes a summary'];
+    }
+
+    #[DataProvider('laterSteps')]
+    public function testAProjectCanStartAtALaterStep(StartAt $startAt, string $button, string $sentence): void
+    {
+        $token = $this->button->bar(1)->token;
+        self::assertTrue($this->button->press(1, $token, StopAt::Epic, GoAction::Go, $startAt, [new Epic(10, 'Cart', [], true)]), 'It needs no plan.');
+        self::assertFalse($this->button->press(1, $token, StopAt::Epic, GoAction::Go, $startAt), 'A second click does nothing.');
+        self::assertSame($startAt, $this->projects->startAt(1));
+        self::assertSame(StartAt::Tickets === $startAt ? [10 => 'Cart'] : [], $this->projects->plannedEpics(1));
+        self::assertStringContainsString($sentence, $this->button->bar(1)->choice(StopAt::Epic)->sentence);
+        $this->store->pause(1);
+        $notes = new NoteStore($this->database);
+        self::assertSame([$startAt->ticket()], array_column($notes->all(1), 'title'));
+
+        $says = function () use ($button, $sentence): void {
+            $bar = $this->button->bar(1);
+            self::assertSame([], $bar->starts, 'It has started.');
+            self::assertSame($button, $bar->choice(StopAt::Epic)->button);
+            self::assertStringContainsString($sentence, $bar->choice(StopAt::Epic)->sentence);
+        };
+        $says();
+        $notes->remove((int) $notes->all(1)[0]['id']);
+        $this->projects->addTicket(1, 1, $startAt->ticket(), null, true);
+        $says();
+        $this->database->run("UPDATE ticket SET state = 'done'");
+        $says();
+
+        self::assertTrue($this->button->press(1, $this->button->bar(1)->token, StopAt::Epic, GoAction::Go, StartAt::Docs));
+        self::assertSame($startAt, $this->projects->startAt(1), 'It only counts the first time.');
+    }
+
+    public function testItDoesNotStartWithoutSomethingToWorkOn(): void
+    {
+        $token = $this->button->bar(1)->token;
+        self::assertFalse($this->button->press(1, $token, StopAt::Pr, GoAction::Go, StartAt::Tickets));
+        self::assertFalse($this->button->press(1, $token, StopAt::Pr, GoAction::Go, StartAt::Build));
+        self::assertFalse($this->store->get(1)->going);
+        self::assertSame([], new NoteStore($this->database)->all(1));
     }
 
     public function testNotesOnAPullRequestGoBackToItsTicket(): void

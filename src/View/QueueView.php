@@ -48,7 +48,7 @@ final readonly class QueueView
         // The order of the queue: the docs, the epics, and then what has no epic.
         $epics = [];
         if ('docs' === ($rows[0]['kind'] ?? null)) {
-            $epics['docs'] = self::epic(0, 'Project docs');
+            $epics['docs'] = self::epic(0, $this->projects->startAt($projectId)->part());
         }
         $titles = $this->projects->plannedEpics($projectId);
         foreach ($rows as $row) {

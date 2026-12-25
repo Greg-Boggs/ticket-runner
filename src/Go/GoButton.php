@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Go;
 
+use App\GitHub\Epic;
 use App\Project\Notes;
 use App\Runner\AgentStep;
 use App\Runner\Happening;
@@ -26,7 +27,6 @@ use App\Ticket\TicketState;
  */
 final readonly class GoButton
 {
-    private const string DOCS_TITLE = 'Write the project docs from the plan';
     private const string DOCS_BODY = <<<'BODY'
         ## Why
 
@@ -37,6 +37,14 @@ final readonly class GoButton
         - [ ] The docs cover everything in the plan, and nothing in them contradicts it.
         - [ ] Whatever the plan leaves open is written down as an assumption.
         - [ ] Only documentation changes.
+        BODY;
+
+    private const string STANDS_FOR_ALL = <<<'BODY'
+        ## Why
+
+        The project was already under way when it was added to Ticket Runner. The chats of the steps that are about all of it belong to this issue.
+
+        There is nothing to build here, so the app closes it at once.
         BODY;
 
     private const string MAKES_EPICS = 'It creates the epics and their tickets on GitHub from the docs, and then starts building. ';
@@ -61,14 +69,17 @@ final readonly class GoButton
         $state = $this->store->get($projectId);
         $rows = $this->projects->tickets($projectId);
         $notes = $this->notes->all($projectId);
+        $startAt = $this->projects->startAt($projectId);
         $epic = self::epicWith($notes, $rows);
         // While it works, a page that is a moment behind may still pause it. The rest has to match exactly.
         $token = $state->going ? 'going' : $this->store->version($projectId);
         $planning = $this->planning($projectId, $rows, $notes);
         $isOver = '' === $planning && [] !== $rows && null === $epic && [] === $notes;
+        $isUnderWay = [] !== $rows && !self::isBeforeDocs($rows);
+        $isReport = $isOver || (StartAt::Report === $startAt && !$isUnderWay);
         $name = '' === $planning ? self::name($rows, $epic) : 'the first epic';
         if ($state->going) {
-            if ($isOver) {
+            if ($isReport) {
                 return $this->build($state, $token, true, 'Pause', static fn (): string => self::REPORTS);
             }
             // If you stop at the epic, it is the one that was current when you said so.
@@ -79,7 +90,6 @@ final readonly class GoButton
 
         $undecided = \count(StuckInARow::find($this->tickets->projectHistory($projectId)));
         $off = match (true) {
-            [] === $rows && [] === $notes && null === $this->projects->plan($projectId) => ['Add a plan first', 'Add a plan, or choose tickets that are already on GitHub.'],
             $undecided > 0 => [1 === $undecided ? 'Decide on 1 ticket first' : \sprintf('Decide on %d tickets first', $undecided), 'Three tickets in a row got stuck, so everything stopped. Choose what to do with each one below.'],
             $isOver && $this->hasReport($projectId, $state) => ['All done', 'Every ticket is done or skipped.'],
             default => $this->notReady($projectId) ?? $this->withoutAgents($projectId),
@@ -87,8 +97,13 @@ final readonly class GoButton
         if (null !== $off) {
             return $this->build($state, $token, false, $off[0], static fn (): string => $off[1]);
         }
+        if ([] === $rows && [] === $notes) {
+            $starts = $this->starts($projectId);
 
-        $isDocs = [] === $rows || (self::isBeforeDocs($rows) && TicketState::Waiting->value === $rows[0]['state']);
+            return $this->build($state, $token, true, 'Go', static fn (StopAt $stopAt): string => $starts[0]->sentences[$stopAt->value], $starts);
+        }
+
+        $isDocs = StartAt::Docs === $startAt && ([] === $rows || (self::isBeforeDocs($rows) && TicketState::Waiting->value === $rows[0]['state']));
         $isMerge = self::isBeforeDocs($rows) && TicketState::ReadyForYou->value === $rows[0]['state'];
         $isMaking = NoteStore::TICKET === ($notes[0]['kind'] ?? null);
 
@@ -97,7 +112,7 @@ final readonly class GoButton
             $token,
             true,
             static fn (StopAt $stopAt): string => match (true) {
-                $isOver => 'Write the report',
+                $isReport => 'Write the report',
                 $isDocs => 'Write the docs',
                 $isMerge => 'Merge docs, create tickets',
                 $isMaking => 1 === \count($notes) ? 'Make the ticket from your notes' : \sprintf('Make %d tickets from your notes', \count($notes)),
@@ -106,13 +121,43 @@ final readonly class GoButton
                 default => self::button($rows, (int) $epic, $stopAt),
             },
             static fn (StopAt $stopAt): string => match (true) {
-                $isOver => self::REPORTS,
-                self::isBeforeDocs($rows) && !$isMerge || [] === $rows => StopAt::Pr === $stopAt
-                    ? 'It writes the docs, and stops when their PR is ready for you to read. It writes no code.'
-                    : 'It writes the docs, merges their PR without waiting for you, creates the epics and tickets, and then starts building. '.self::stops($stopAt, 'the first epic'),
+                $isReport => self::REPORTS,
+                StartAt::Docs === $startAt && !$isUnderWay && !$isMerge => self::writesDocs($stopAt),
                 default => ($isMerge ? 'It merges the docs, creates the epics and tickets from them, and then starts building. ' : $planning).self::stops($stopAt, $name),
             },
         );
+    }
+
+    /**
+     * What a new project can start with. The app cannot know what is done already, so the first step comes first.
+     *
+     * @return non-empty-list<GoStart>
+     */
+    private function starts(int $projectId): array
+    {
+        $hasPlan = null !== $this->projects->plan($projectId);
+
+        return array_map(static function (StartAt $startAt) use ($hasPlan): GoStart {
+            $sentences = [];
+            foreach (StopAt::cases() as $stopAt) {
+                $sentences[$stopAt->value] = match ($startAt) {
+                    StartAt::Docs => $hasPlan ? self::writesDocs($stopAt) : 'The docs are written from your plan, so Go first takes you to the page where you add it.',
+                    StartAt::Epics => 'The docs are on the main branch already. '.self::MAKES_EPICS.self::stops($stopAt, 'the first epic'),
+                    StartAt::Tickets => 'The epics are on GitHub already, as open issues with the label "epic". It creates tickets for each one that has none, and then starts building those. '.self::stops($stopAt, 'the first epic'),
+                    StartAt::Build => 'The tickets are on GitHub already. Go takes you to the page where you choose which ones to build.',
+                    StartAt::Report => 'Everything is built already. An agent writes a summary of the project for the review page. It changes no code. The app makes one issue on GitHub for it, and closes that at once.',
+                };
+            }
+
+            return new GoStart($startAt, $sentences);
+        }, StartAt::cases());
+    }
+
+    private static function writesDocs(StopAt $stopAt): string
+    {
+        return StopAt::Pr === $stopAt
+            ? 'It writes the docs, and stops when their PR is ready for you to read. It writes no code.'
+            : 'It writes the docs, merges their PR without waiting for you, creates the epics and tickets, and then starts building. '.self::stops($stopAt, 'the first epic');
     }
 
     /**
@@ -134,8 +179,10 @@ final readonly class GoButton
     private function planning(int $projectId, array $rows, array $notes): string
     {
         $kinds = array_column($notes, 'kind');
+        $startAt = $this->projects->startAt($projectId);
 
         return match (true) {
+            StartAt::Epics === $startAt && ([] === $rows || self::isBeforeDocs($rows)) => self::MAKES_EPICS,
             self::isAfterDocs($rows) && (\in_array(NoteStore::EPIC, $kinds, true) || !$this->projects->isSplit($projectId)) => self::MAKES_EPICS,
             \in_array(NoteStore::PLANNED, $kinds, true) || null !== $this->projects->epicWithoutTickets($projectId) => self::MAKES_TICKETS,
             default => '',
@@ -175,10 +222,13 @@ final readonly class GoButton
 
     /**
      * Does what the button said on the page that you pressed it on. If things have moved on since, it does nothing.
+     *
+     * @param StartAt    $startAt only counts in a new project
+     * @param list<Epic> $epics   the ones that need tickets, if you start with those
      */
-    public function press(int $projectId, string $token, StopAt $stopAt, GoAction $action): bool
+    public function press(int $projectId, string $token, StopAt $stopAt, GoAction $action, StartAt $startAt = StartAt::Docs, array $epics = []): bool
     {
-        return $this->database->transaction(function () use ($projectId, $token, $stopAt, $action): bool {
+        return $this->database->transaction(function () use ($projectId, $token, $stopAt, $action, $startAt, $epics): bool {
             $bar = $this->bar($projectId);
             if (GoAction::Back === $action || $bar->token !== $token || !$bar->isOn || $bar->isGoing !== (GoAction::Go !== $action)) {
                 return false;
@@ -196,9 +246,21 @@ final readonly class GoButton
                 $step = $this->machine->next($ticket->progress, TicketEvent::YouApproved, new TicketRules(stopAtEachPr: true));
                 $this->tickets->advance($ticket, $step->progress, new Happening(TicketEvent::YouApproved));
             }
-            if ([] === $rows && GoAction::Go === $action && [] === $this->notes->all($projectId)) {
+            if ([] !== $bar->starts) {
+                if (match ($startAt) {
+                    StartAt::Docs => null === $this->projects->plan($projectId),
+                    StartAt::Tickets => [] === $epics,
+                    StartAt::Build => true,
+                    StartAt::Epics, StartAt::Report => false,
+                }) {
+                    return false;
+                }
+                $this->projects->start($projectId, $startAt);
+                foreach (StartAt::Tickets === $startAt ? $epics : [] as $epic) {
+                    $this->projects->addEpic($projectId, $epic->number, $epic->title);
+                }
                 // The runner makes the issue, so that it is made once whatever happens.
-                $this->notes->add($projectId, 0, self::DOCS_TITLE, self::DOCS_BODY, NoteStore::DOCS);
+                $this->notes->add($projectId, 0, $startAt->ticket(), StartAt::Docs === $startAt ? self::DOCS_BODY : self::STANDS_FOR_ALL, NoteStore::DOCS);
             }
             $notes = $this->notes->all($projectId);
             // Before there are tickets, nobody knows which epic is the first. The runner fills it in.
@@ -255,13 +317,14 @@ final readonly class GoButton
     /**
      * @param string|callable(StopAt): string $button
      * @param callable(StopAt): string        $sentence
+     * @param list<GoStart>                   $starts
      */
-    private function build(GoState $state, string $token, bool $isOn, string|callable $button, callable $sentence): GoBar
+    private function build(GoState $state, string $token, bool $isOn, string|callable $button, callable $sentence, array $starts = []): GoBar
     {
         return new GoBar($state->going, $isOn, $state->stopAt, array_map(
             static fn (StopAt $stopAt): GoChoice => new GoChoice($stopAt, \is_string($button) ? $button : $button($stopAt), $sentence($stopAt)),
             StopAt::cases(),
-        ), $token);
+        ), $token, $starts);
     }
 
     /**

@@ -51,8 +51,8 @@ The label changes with the project:
 
 | Where the project is | The button says |
 |---|---|
-| No plan yet | Add a plan first (off) |
-| Plan is in | Write the docs |
+| Nothing has started yet | Go. A menu beside it has the step to start with |
+| The docs are started, but not done | Write the docs |
 | Docs PR is ready for review | Merge docs, create tickets |
 | Building | Pause. You can also change the stopping point while it runs |
 | Paused | Carry on with #289 |
@@ -64,6 +64,18 @@ The label changes with the project:
 | Every ticket is merged or skipped, and the report has no summary | Write the report |
 | Project is complete | All done (off) |
 | Any review, once you type notes | Send my changes back |
+
+A project does not have to start at the beginning. Before the first Go, you choose the step that it starts with:
+
+| Start with | What has to be there already |
+|---|---|
+| Write the docs | Your plan. Without one, Go takes you to the page where you add it |
+| Create the epics | The docs, on the main branch |
+| Create the tickets | The epics, as open issues with the label `epic`. Every one without any sub-issues gets tickets |
+| Build tickets | The tickets, as sub-issues of the epics. Go takes you to the page where you choose them |
+| Write the report | Everything |
+
+The app cannot tell how far a project is, so the menu begins at the first step. If you start with the epics, the tickets or the report, the app makes one issue for the chats of the steps that are about the whole project, and closes it at once.
 
 A new project starts on "the PR is ready for review", so the first stop is the docs PR. After that the default is "the epic is complete".
 
@@ -93,7 +105,7 @@ Two short messages cannot be edited: the one that asks an agent to carry on with
 
 Your setup is saved as a template: the agents, prompts and time limits, but nothing that belongs to one project. A new project starts with a copy of the last one you saved, so changing one project never changes another. If a prompt names the repository, the template says `[repository]` instead. A prompt that names your GitHub account, or has a token in it, is left out, and Setup tells you.
 
-If the epics and tickets already exist on GitHub, you select the epics and skip steps 2 to 4. Go then says "Start epic 1".
+If the epics and tickets already exist on GitHub, you choose "Build tickets" as the step to start with, tick the tickets, and skip steps 2 to 4. Go then says "Start epic 1".
 
 ### Queue
 

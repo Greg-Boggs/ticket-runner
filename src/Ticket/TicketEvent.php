@@ -10,6 +10,9 @@ namespace App\Ticket;
 enum TicketEvent: string
 {
     case Started = 'started';
+
+    /** You chose to start the project after its docs, so there is nothing to build here. */
+    case BeganAfterDocs = 'began_after_docs';
     case PrOpened = 'pr_opened';
     case PrMissing = 'pr_missing';
 
