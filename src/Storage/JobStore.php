@@ -52,6 +52,38 @@ final readonly class JobStore
     }
 
     /**
+     * Notes that the agent is waiting for a usage limit.
+     */
+    public function pause(int $jobId, int $run, \DateTimeImmutable $since, ?\DateTimeImmutable $resetsAt): void
+    {
+        $this->changeOpenJob('UPDATE job SET limited_run = :run, limited_at = :since, limit_resets_at = :resets WHERE id = :id AND ended_at IS NULL', [
+            'id' => $jobId,
+            'run' => $run,
+            'since' => self::format($since),
+            'resets' => null === $resetsAt ? null : self::format($resetsAt),
+        ]);
+    }
+
+    /**
+     * Notes that the agent carried on, and how long it has waited in total.
+     */
+    public function unpause(int $jobId, int $pausedSeconds): void
+    {
+        $this->changeOpenJob('UPDATE job SET limited_at = NULL, limit_resets_at = NULL, paused_seconds = :paused WHERE id = :id AND ended_at IS NULL', [
+            'id' => $jobId,
+            'paused' => $pausedSeconds,
+        ]);
+    }
+
+    /**
+     * @return array<string, scalar|null>
+     */
+    public function get(int $jobId): array
+    {
+        return $this->database->select('SELECT * FROM job WHERE id = :id', ['id' => $jobId])[0] ?? throw new \OutOfBoundsException(\sprintf('There is no job with id %d.', $jobId));
+    }
+
+    /**
      * The step's last job, if the ticket has not moved on since it started.
      *
      * @return array<string, scalar|null>|null
@@ -92,6 +124,11 @@ final readonly class JobStore
 
     private function now(): string
     {
-        return $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.v\Z');
+        return self::format($this->clock->now());
+    }
+
+    private static function format(\DateTimeImmutable $time): string
+    {
+        return $time->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.v\Z');
     }
 }

@@ -16,4 +16,5 @@ enum StuckReason: string
     case AgentAskedQuestion = 'agent_asked_question';
     case AgentTimedOut = 'agent_timed_out';
     case AgentFailed = 'agent_failed';
+    case UsageLimit = 'usage_limit';
 }

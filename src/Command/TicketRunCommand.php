@@ -7,6 +7,7 @@ namespace App\Command;
 use App\Git\GitException;
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
+use App\Runner\AgentPaused;
 use App\Runner\CannotContinue;
 use App\Runner\RunnerLock;
 use App\Runner\Ticket;
@@ -20,6 +21,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 
 #[AsCommand('ticket:run', 'Work on one ticket until it needs you')]
 final readonly class TicketRunCommand
@@ -30,6 +32,7 @@ final readonly class TicketRunCommand
         private TicketRunner $runner,
         private RunnerLock $lock,
         private ClockInterface $clock,
+        private EventDispatcherInterface $events,
     ) {
     }
 
@@ -39,6 +42,15 @@ final readonly class TicketRunCommand
         #[Argument('The issue number on GitHub')] int $issue,
         #[Option('Merge the PR if it is ready for you')] bool $merge = false,
     ): int {
+        $this->events->addListener(AgentPaused::class, function (AgentPaused $pause) use ($io): void {
+            $now = $this->clock->now();
+            $io->writeln(\sprintf(
+                '%s  #%d is waiting for a usage limit%s',
+                $now->format('H:i:s'),
+                $pause->ticket->number,
+                null === $pause->resetsAt ? '' : ' until '.$pause->resetsAt->setTimezone($now->getTimezone())->format('D H:i'),
+            ));
+        });
         try {
             $this->lock->acquire();
             $id = $this->projects->findTicket($project, $issue);
