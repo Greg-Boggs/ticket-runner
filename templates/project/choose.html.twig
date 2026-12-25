@@ -1,0 +1,62 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Choose tickets for {{ project.name }}{% endblock %}
+
+{% block scripts %}<script src="/forms.js" type="module"></script>{% endblock %}
+
+{% block body %}
+    <h1>Choose tickets for {{ project.name }}</h1>
+    {% set shown = [] %}
+    {% for epic in epics %}{% for ticket in epic.tickets %}{% if not (chosen[ticket.number].started ?? false) %}{% set shown = shown|merge([ticket.number]) %}{% endif %}{% endfor %}{% endfor %}
+    {% set shown = shown|merge(gone|keys) %}
+    {% if problem %}
+        <p class="notice" role="alert">The tickets could not be read from GitHub. {{ problem }}</p>
+        <p><a href="{{ path('project_choose', {project: project.id}) }}">Try again</a></p>
+    {% elseif not epics and not gone %}
+        <p>There are no epics in {{ project.repository.name }}. An epic is an open issue with the label <code>epic</code>, and its tickets are its sub-issues.</p>
+        <p><a href="{{ path('project_choose', {project: project.id}) }}">Look again</a></p>
+    {% else %}
+        <p>Agents only work on the tickets you tick here. They follow what an issue says, so read tickets written by someone else first. Nothing starts when you save.</p>
+        <form action="{{ path('project_choose', {project: project.id}) }}" method="post">
+            {% for epic in epics %}
+                <fieldset>
+                    <legend>#{{ epic.number }} {{ epic.title }}</legend>
+                    {% if epic.tickets %}<button type="button" class="quiet" data-tick-all hidden>Tick all<span class="unseen"> in #{{ epic.number }}</span></button>{% endif %}
+                    {% for ticket in epic.tickets %}
+                        {% set row = chosen[ticket.number] ?? null %}
+                        <div class="tick">
+                            <input type="checkbox" id="ticket-{{ ticket.number }}" name="tickets[]" value="{{ ticket.number }}" aria-describedby="about-{{ ticket.number }}"{{ row ? ' checked' }}{{ row.started ?? false ? ' disabled' }}>
+                            <div>
+                                <label for="ticket-{{ ticket.number }}">#{{ ticket.number }} {{ ticket.title }}</label>
+                                <p class="dim">
+                                    <span id="about-{{ ticket.number }}">By {{ ticket.author ?? 'a deleted account' }}.
+                                    {% if ticket.openBlockers %}Blocked by {{ ticket.openBlockers|join(', ') }}.{% endif %}
+                                    {% if row.started ?? false %}Already started, so it stays.{% endif %}</span>
+                                    <a href="https://github.com/{{ project.repository.name }}/issues/{{ ticket.number }}">Read<span class="unseen"> #{{ ticket.number }} on GitHub</span></a>
+                                </p>
+                            </div>
+                        </div>
+                    {% else %}
+                        <p class="dim">No open tickets.</p>
+                    {% endfor %}
+                </fieldset>
+            {% endfor %}
+            {% if gone %}
+                <fieldset>
+                    <legend>Chosen before, but no longer open under an epic</legend>
+                    {% for ticket in gone %}
+                        <div class="tick">
+                            <input type="checkbox" id="ticket-{{ ticket.number }}" name="tickets[]" value="{{ ticket.number }}" checked>
+                            <label for="ticket-{{ ticket.number }}">#{{ ticket.number }} {{ ticket.title }}</label>
+                        </div>
+                    {% endfor %}
+                </fieldset>
+            {% endif %}
+            {% if shown %}
+                {# This must stay the last field. See the controller. #}
+                <input type="hidden" name="shown" value="{{ shown|join(',') }}">
+                <button type="submit" data-busy="Saving…">Save tickets</button>
+            {% endif %}
+        </form>
+    {% endif %}
+{% endblock %}

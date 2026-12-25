@@ -56,7 +56,7 @@ final class TicketControllerTest extends WebTestCase
     public function testATicketThatHasNotStarted(): void
     {
         $this->client->request('GET', '/');
-        self::assertSelectorTextContains('main', 'No tickets yet.');
+        self::assertSelectorTextContains('main', '0 of 1 tickets done');
 
         $this->client->request('GET', '/projects/1/tickets/289');
         self::assertResponseIsSuccessful();

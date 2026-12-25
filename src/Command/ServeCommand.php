@@ -24,7 +24,8 @@ final readonly class ServeCommand
     {
         // Anyone who can open the pages can see your code and, later, press Go. So the address is not a choice.
         // Without the E, this server hides the environment, and the pages would read another data folder than the runner.
-        $process = new Process([\PHP_BINARY, '-d', 'variables_order=EGPCS', '-S', '127.0.0.1:'.$port, '-t', $this->public], timeout: null);
+        // A long list of tickets is a form with many fields.
+        $process = new Process([\PHP_BINARY, '-d', 'variables_order=EGPCS', '-d', 'max_input_vars=10000', '-S', '127.0.0.1:'.$port, '-t', $this->public], timeout: null);
         $io->writeln(\sprintf('Ticket Runner is at http://127.0.0.1:%d. Press Ctrl+C to stop.', $port));
         $process->run();
         // It only ends on its own if it could not start.

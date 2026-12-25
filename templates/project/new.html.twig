@@ -1,0 +1,49 @@
+{% extends 'base.html.twig' %}
+
+{% macro about(name, problems, help) %}
+    {%- if problems[name] is defined %}<p class="problem" id="{{ name }}-problem">{{ problems[name] }}</p>{% endif %}
+    {%- if help %}<p class="dim" id="{{ name }}-help">{{ help }}</p>{% endif %}
+{% endmacro %}
+{% macro state(name, problems, hasHelp) -%}
+    {% if problems[name] is defined %} aria-invalid="true"{% if problems|keys|first == name %} autofocus{% endif %}{% endif %}
+    {%- if problems[name] is defined or hasHelp %} aria-describedby="{{ (problems[name] is defined ? name ~ '-problem ') ~ (hasHelp ? name ~ '-help') }}"{% endif %}
+{%- endmacro %}
+
+{% block title %}{{ problems ? 'Problem: ' }}Add a project{% endblock %}
+
+{% block scripts %}<script src="/forms.js" type="module"></script>{% endblock %}
+
+{% block body %}
+    <h1>Add a project</h1>
+    <p>Use this for a repository that already has its epics and tickets on GitHub. Nothing runs yet. Next, you choose the tickets.</p>
+    {% if signedOut %}<p class="notice" role="alert">{{ signedOut }}</p>{% endif %}
+    <form action="{{ path('project_new') }}" method="post">
+        <div class="field">
+            <label for="name">Name</label>
+            <input type="text" id="name" name="name" value="{{ values.name }}" required autocomplete="off"{{ _self.state('name', problems, false) }}>
+            {{ _self.about('name', problems, '') }}
+        </div>
+        <div class="field">
+            <label for="account">GitHub account</label>
+            <select id="account" name="account" required{{ _self.state('account', problems, true) }}>
+                {% for account in accounts %}<option{{ account == values.account ? ' selected' }}>{{ account }}</option>{% endfor %}
+            </select>
+            {{ _self.about('account', problems, 'Branches, PRs and comments are made with this account.') }}
+        </div>
+        <div class="field">
+            <label for="repository">GitHub repository</label>
+            <input type="text" id="repository" name="repository" value="{{ values.repository }}" required autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"{{ _self.state('repository', problems, true) }}>
+            {{ _self.about('repository', problems, 'As owner/name.') }}
+        </div>
+        <div class="field">
+            <label for="folder">Folder on this computer</label>
+            <input type="text" id="folder" name="folder" value="{{ values.folder }}" required autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"{{ _self.state('folder', problems, true) }}>
+            {{ _self.about('folder', problems, 'The full path. It must already be a project in T3 Code.') }}
+        </div>
+        <div class="tick">
+            <input type="checkbox" id="allow_no_tests" name="allow_no_tests" value="1"{{ allowNoTests ? ' checked' }}>
+            <label for="allow_no_tests">Merge PRs that have no tests</label>
+        </div>
+        <button type="submit" data-busy="Checking…">Add project</button>
+    </form>
+{% endblock %}

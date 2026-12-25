@@ -1,10 +1,21 @@
 {% extends 'base.html.twig' %}
 
 {% block body %}
-    <h1>Ticket Runner</h1>
+    <h1>Projects</h1>
+    {% if projects %}
+        <ul class="rows">
+            {% for project in projects %}
+                <li>
+                    <a href="{{ path('project', {project: project.id}) }}">{{ project.name }}</a>
+                    <span class="dim">{{ project.repository }}, {{ project.done }} of {{ project.tickets }} tickets done</span>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>No projects yet.</p>
+    {% endif %}
+    <p><a class="button" href="{{ path('project_new') }}">Add a project</a></p>
     {% if ticket %}
         <p>Last worked on: <a href="{{ path('ticket', {project: ticket.projectId, number: ticket.number}) }}">#{{ ticket.number }} {{ ticket.title }}</a></p>
-    {% else %}
-        <p>No tickets yet.</p>
     {% endif %}
 {% endblock %}

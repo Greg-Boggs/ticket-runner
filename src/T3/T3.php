@@ -100,6 +100,20 @@ final readonly class T3
     }
 
     /**
+     * T3 cannot list its projects, but it does say when a folder is not in one.
+     */
+    public function hasProject(string $folder): bool
+    {
+        try {
+            $this->read(['list', '--project', $folder]);
+        } catch (T3Exception $e) {
+            return str_contains($e->getMessage(), 'No T3 Code project matches') ? false : throw $e;
+        }
+
+        return true;
+    }
+
+    /**
      * Finds the thread that works on a branch, for when the app stopped before it could save the thread's id.
      *
      * The list has titles but no branches, so the title narrows it down first.

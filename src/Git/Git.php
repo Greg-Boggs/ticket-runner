@@ -23,6 +23,14 @@ final readonly class Git
     }
 
     /**
+     * The address that the folder pushes to.
+     */
+    public function origin(string $folder): string
+    {
+        return trim($this->run($folder, ['remote', 'get-url', '--push', 'origin']));
+    }
+
+    /**
      * @return array<string, string|null> the branch in each worktree, by path
      */
     public function worktrees(string $folder): array

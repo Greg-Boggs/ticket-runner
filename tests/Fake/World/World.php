@@ -97,7 +97,7 @@ final class World
             $this->state['issue'] = 'CLOSED';
             $this->did('close');
         } elseif ('repo view' === $command) {
-            $answer = ['defaultBranchRef' => ['name' => 'main']];
+            $answer = ['defaultBranchRef' => ['name' => 'main'], 'nameWithOwner' => 'example/shop', 'viewerPermission' => 'WRITE'];
         } elseif ('pr list' === $command) {
             $answer = null === $this->state['pr'] ? [] : [$pr];
         } elseif ('pr view' === $command) {

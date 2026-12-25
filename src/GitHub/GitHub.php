@@ -24,11 +24,137 @@ final readonly class GitHub
     /** Conclusions that let a PR through, as GitHub itself treats them. */
     private const array PASSING = ['success', 'neutral', 'skipped'];
 
+    private const string EPICS = <<<'GRAPHQL'
+        query($owner: String!, $name: String!, $endCursor: String) {
+          repository(owner: $owner, name: $name) {
+            nameWithOwner
+            issues(first: 50, after: $endCursor, labels: ["epic"], states: [OPEN], orderBy: {field: CREATED_AT, direction: ASC}) {
+              pageInfo { hasNextPage endCursor }
+              nodes {
+                number title
+                subIssues(first: 100) {
+                  totalCount
+                  nodes {
+                    number title state
+                    author { login }
+                    repository { nameWithOwner }
+                    labels(first: 20) { nodes { name } }
+                    blockedBy(first: 50) { totalCount nodes { number state repository { nameWithOwner } } }
+                  }
+                }
+              }
+            }
+          }
+        }
+        GRAPHQL;
+
     public function __construct(
         #[Autowire('%env(GH_COMMAND)%')]
         private string $command,
         private ClockInterface $clock,
     ) {
+    }
+
+    /**
+     * The accounts that gh is signed in to, the active one first.
+     *
+     * @return list<string>
+     */
+    public function accounts(): array
+    {
+        $process = $this->execute(['auth', 'status', '--json', 'hosts'], ['GH_TOKEN' => false, 'GITHUB_TOKEN' => false]);
+        $data = json_decode($process->getOutput(), true);
+        if (!$process->isSuccessful() || !\is_array($data)) {
+            throw new GitHubException(trim($process->getErrorOutput()) ?: 'gh did not say which accounts it is signed in to.');
+        }
+        $accounts = [];
+        foreach (self::rows(self::map($data['hosts'] ?? null)['github.com'] ?? []) as $row) {
+            if ('success' === ($row['state'] ?? null)) {
+                $accounts[self::text($row, 'login')] = true === ($row['active'] ?? null);
+            }
+        }
+        arsort($accounts);
+
+        return array_map(strval(...), array_keys($accounts));
+    }
+
+    public function access(Repository $repository): Access
+    {
+        $data = $this->json($repository, ['repo', 'view', $repository->name, '--json', 'nameWithOwner,viewerPermission']);
+
+        return new Access(
+            new Repository(self::text($data, 'nameWithOwner'), $repository->account),
+            \in_array(self::text($data, 'viewerPermission'), ['ADMIN', 'MAINTAIN', 'WRITE'], true),
+        );
+    }
+
+    /**
+     * The open issues with the label "epic", each with its open sub-issues.
+     *
+     * @return list<Epic>
+     */
+    public function epics(Repository $repository): array
+    {
+        [$owner, $name] = explode('/', $repository->name);
+        $epics = [];
+        foreach (self::rows($this->json($repository, ['api', 'graphql', '--paginate', '--slurp', '-f', 'owner='.$owner, '-f', 'name='.$name, '-f', 'query='.self::EPICS])) as $page) {
+            $found = self::map(self::map($page['data'] ?? null)['repository'] ?? null);
+            foreach (self::rows(self::map($found['issues'] ?? null)['nodes'] ?? null) as $epic) {
+                $number = self::int($epic, 'number');
+                $tickets = [];
+                $subIssues = self::map($epic['subIssues'] ?? null);
+                $nodes = array_filter(self::map($subIssues['nodes'] ?? null));
+                if (self::int($subIssues, 'totalCount') !== \count($nodes)) {
+                    throw new GitHubException(\sprintf('GitHub did not list every sub-issue of #%d.', $number));
+                }
+                foreach (self::rows($nodes) as $ticket) {
+                    $labels = array_column(self::rows(self::map($ticket['labels'] ?? null)['nodes'] ?? null), 'name');
+                    // A sub-issue can live in another repository, where this project has no folder to work in.
+                    if ('OPEN' === self::text($ticket, 'state') && !\in_array('epic', $labels, true) && self::home($ticket) === self::text($found, 'nameWithOwner')) {
+                        $tickets[] = new SubIssue(
+                            self::int($ticket, 'number'),
+                            self::text($ticket, 'title'),
+                            \is_array($ticket['author'] ?? null) ? self::text($ticket['author'], 'login') : null,
+                            self::openBlockers($ticket),
+                        );
+                    }
+                }
+                $epics[] = new Epic($number, self::text($epic, 'title'), $tickets);
+            }
+        }
+
+        return $epics;
+    }
+
+    /**
+     * @param array<mixed> $ticket
+     *
+     * @return list<string>
+     */
+    private static function openBlockers(array $ticket): array
+    {
+        $blockedBy = self::map($ticket['blockedBy'] ?? null);
+        // GitHub leaves out issues that the account may not see.
+        $nodes = array_filter(self::map($blockedBy['nodes'] ?? null));
+        $open = [];
+        foreach (self::rows($nodes) as $blocker) {
+            if ('CLOSED' !== self::text($blocker, 'state')) {
+                $open[] = (self::home($blocker) === self::home($ticket) ? '' : self::home($blocker)).'#'.self::int($blocker, 'number');
+            }
+        }
+        if (self::int($blockedBy, 'totalCount') > \count($nodes)) {
+            $open[] = 'an issue that GitHub did not show';
+        }
+
+        return $open;
+    }
+
+    /**
+     * @param array<mixed> $issue
+     */
+    private static function home(array $issue): string
+    {
+        return self::text(self::map($issue['repository'] ?? null), 'nameWithOwner');
     }
 
     public function issue(Repository $repository, int $number): Issue

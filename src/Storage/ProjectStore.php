@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Storage;
 
+use App\GitHub\Epic;
 use App\GitHub\Repository;
+use App\Project\Project;
 use App\Runner\CannotContinue;
 use Psr\Clock\ClockInterface;
 
 final readonly class ProjectStore
 {
+    private const string NOT_STARTED = "t.state = 'waiting' AND NOT EXISTS (SELECT 1 FROM history h WHERE h.ticket_id = t.id) AND NOT EXISTS (SELECT 1 FROM job j WHERE j.ticket_id = t.id)";
+
     public function __construct(private Database $database, private ClockInterface $clock)
     {
     }
@@ -44,12 +48,93 @@ final readonly class ProjectStore
         });
     }
 
+    public function find(int $id): ?Project
+    {
+        $row = $this->database->select('SELECT * FROM project WHERE id = :id', ['id' => $id])[0] ?? null;
+
+        return null === $row ? null : new Project(
+            $id,
+            (string) $row['name'],
+            new Repository((string) $row['repository'], (string) $row['github_account']),
+            (string) $row['folder'],
+        );
+    }
+
     public function repository(int $projectId): Repository
     {
-        $row = $this->database->select('SELECT repository, github_account FROM project WHERE id = :id', ['id' => $projectId])[0]
-            ?? throw new CannotContinue(\sprintf('There is no project %d.', $projectId));
+        return $this->find($projectId)->repository ?? throw new CannotContinue(\sprintf('There is no project %d.', $projectId));
+    }
 
-        return new Repository((string) $row['repository'], (string) $row['github_account']);
+    /**
+     * The name of the project that already uses a repository. Two of them would fight over the same branches.
+     */
+    public function nameFor(string $repository): ?string
+    {
+        $row = $this->database->select('SELECT name FROM project WHERE repository = :repository COLLATE NOCASE', ['repository' => $repository])[0] ?? null;
+
+        return null === $row ? null : (string) $row['name'];
+    }
+
+    /**
+     * @return list<array<string, scalar|null>>
+     */
+    public function all(): array
+    {
+        return $this->database->select(
+            "SELECT p.id, p.name, p.repository, COUNT(t.id) AS tickets, COALESCE(SUM(t.state = 'done'), 0) AS done
+             FROM project p LEFT JOIN ticket t ON t.project_id = p.id GROUP BY p.id ORDER BY p.name, p.id",
+        );
+    }
+
+    /**
+     * The tickets chosen for a project, epic by epic. Once a ticket has started it cannot be taken out.
+     *
+     * @return list<array<string, scalar|null>>
+     */
+    public function tickets(int $projectId): array
+    {
+        return $this->database->select(
+            'SELECT t.number, t.title, t.state, t.epic_number, e.title AS epic_title, NOT ('.self::NOT_STARTED.') AS started
+             FROM ticket t LEFT JOIN epic e ON e.project_id = t.project_id AND e.number = t.epic_number
+             WHERE t.project_id = :project ORDER BY t.epic_number IS NULL, t.epic_number, t.position',
+            ['project' => $projectId],
+        );
+    }
+
+    /**
+     * Saves which tickets were ticked in a list. Only those are ever worked on.
+     *
+     * @param list<Epic> $epics  what is on GitHub now
+     * @param list<int>  $shown  the tickets that were in the list. Any other ticket stays as it is
+     * @param list<int>  $ticked
+     */
+    public function choose(int $projectId, array $epics, array $shown, array $ticked): void
+    {
+        $this->database->transaction(function () use ($projectId, $epics, $shown, $ticked): void {
+            foreach (array_diff($shown, $ticked) as $number) {
+                $this->database->run('DELETE FROM ticket AS t WHERE project_id = :project AND number = :number AND '.self::NOT_STARTED, ['project' => $projectId, 'number' => $number]);
+            }
+            foreach ($epics as $epic) {
+                foreach ($epic->tickets as $ticket) {
+                    if (null !== $this->findTicket($projectId, $ticket->number)) {
+                        $this->database->run(
+                            'UPDATE ticket SET title = :title, epic_number = :epic WHERE project_id = :project AND number = :number',
+                            ['title' => $ticket->title, 'epic' => $epic->number, 'project' => $projectId, 'number' => $ticket->number],
+                        );
+                    } elseif (\in_array($ticket->number, $shown, true) && \in_array($ticket->number, $ticked, true)) {
+                        $this->addTicket($projectId, $ticket->number, $ticket->title, $epic->number);
+                    }
+                }
+                $this->database->run(
+                    'INSERT INTO epic (project_id, number, title) VALUES (:project, :number, :title) ON CONFLICT DO UPDATE SET title = excluded.title',
+                    ['project' => $projectId, 'number' => $epic->number, 'title' => $epic->title],
+                );
+            }
+            $this->database->run(
+                'DELETE FROM epic WHERE project_id = :project AND NOT EXISTS (SELECT 1 FROM ticket t WHERE t.project_id = epic.project_id AND t.epic_number = epic.number)',
+                ['project' => $projectId],
+            );
+        });
     }
 
     public function findTicket(int $projectId, int $number): ?int
