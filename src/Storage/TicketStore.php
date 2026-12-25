@@ -34,7 +34,8 @@ final readonly class TicketStore
             title: (string) $row['title'],
             repository: new Repository((string) $row['repository'], (string) $row['github_account']),
             folder: (string) $row['folder'],
-            allowNoTests: 1 === $row['allow_no_tests'],
+            // A new project has no tests yet when its docs are written.
+            allowNoTests: 1 === $row['allow_no_tests'] || 'docs' === $row['kind'],
             progress: new TicketProgress(
                 TicketState::from((string) $row['state']),
                 1 === $row['reviewed'],
@@ -47,6 +48,7 @@ final readonly class TicketStore
             buildThread: null === $row['build_thread'] ? null : (string) $row['build_thread'],
             testedCommit: null === $row['tested_commit'] ? null : (string) $row['tested_commit'],
             note: null === $row['note'] ? null : (string) $row['note'],
+            isDocs: 'docs' === $row['kind'],
         );
     }
 

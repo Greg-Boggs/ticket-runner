@@ -49,7 +49,7 @@ final readonly class ReviewView
             return null;
         }
         $stop = $this->withTests($project, $stop);
-        $results = $this->jobs->results($project->id, AgentStep::Build);
+        $results = $this->jobs->results($project->id, AgentStep::Build, AgentStep::Docs);
         $fixes = $this->jobs->results($project->id, AgentStep::FixReview);
         $open = $this->findings->notFixed($project->id);
 

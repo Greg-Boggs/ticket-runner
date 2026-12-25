@@ -36,9 +36,9 @@ final readonly class ProjectStore
     /**
      * Adds a ticket to the end of the project's queue.
      */
-    public function addTicket(int $projectId, int $number, string $title, ?int $epicNumber): int
+    public function addTicket(int $projectId, int $number, string $title, ?int $epicNumber, bool $isDocs = false): int
     {
-        return $this->database->transaction(function () use ($projectId, $number, $title, $epicNumber): int {
+        return $this->database->transaction(function () use ($projectId, $number, $title, $epicNumber, $isDocs): int {
             $last = $this->database->select('SELECT COALESCE(MAX(position), 0) AS position FROM ticket WHERE project_id = :project', ['project' => $projectId]);
 
             return $this->database->insert('ticket', [
@@ -47,6 +47,7 @@ final readonly class ProjectStore
                 'title' => $title,
                 'epic_number' => $epicNumber,
                 'position' => (int) ($last[0]['position'] ?? 0) + 1,
+                'kind' => $isDocs ? 'docs' : 'ticket',
             ]);
         });
     }
@@ -90,16 +91,16 @@ final readonly class ProjectStore
     }
 
     /**
-     * The tickets chosen for a project, epic by epic. Once a ticket has started it cannot be taken out.
+     * The tickets chosen for a project, epic by epic, after the one for the docs. Once a ticket has started it cannot be taken out.
      *
      * @return list<array<string, scalar|null>>
      */
     public function tickets(int $projectId): array
     {
         return $this->database->select(
-            'SELECT t.id, t.number, t.title, t.state, t.stuck_reason, t.test_fixes, t.conflict_fixes, t.pr_number, t.blocked_by, t.position, t.epic_number, e.title AS epic_title, NOT ('.self::NOT_STARTED.') AS started
+            'SELECT t.id, t.number, t.title, t.state, t.stuck_reason, t.test_fixes, t.conflict_fixes, t.pr_number, t.blocked_by, t.position, t.kind, t.epic_number, e.title AS epic_title, NOT ('.self::NOT_STARTED.') AS started
              FROM ticket t LEFT JOIN epic e ON e.project_id = t.project_id AND e.number = t.epic_number
-             WHERE t.project_id = :project ORDER BY t.epic_number IS NULL, t.epic_number, t.position',
+             WHERE t.project_id = :project ORDER BY t.kind <> \'docs\', t.epic_number IS NULL, t.epic_number, t.position',
             ['project' => $projectId],
         );
     }

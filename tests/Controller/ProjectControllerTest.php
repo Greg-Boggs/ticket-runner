@@ -107,7 +107,10 @@ final class ProjectControllerTest extends WebTestCase
         $page = $this->client->request('GET', '/projects/1/plan');
         self::assertSame("\n# Shop\n\n</textarea><script>alert(1)</script>", $page->filter('#plan')->text(normalizeWhitespace: false));
         $this->client->request('GET', '/projects/1');
-        self::assertSelectorTextSame('#go', 'Write the docs');
+        self::assertSelectorTextSame('#go[disabled]', 'Choose agents first');
+        $this->chooseAgents(1);
+        $this->client->request('GET', '/projects/1');
+        self::assertSelectorTextSame('#go:not([disabled])', 'Write the docs');
 
         $this->client->request('POST', '/projects/1/plan', ['plan' => str_repeat('é', 500_001)]);
         self::assertResponseStatusCodeSame(422);

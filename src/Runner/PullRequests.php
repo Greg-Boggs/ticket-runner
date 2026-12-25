@@ -47,6 +47,18 @@ final readonly class PullRequests
         return $this->commit($ticket) !== $commit;
     }
 
+    /**
+     * The files that a commit of the ticket's branch changes and that are not documentation.
+     *
+     * @return list<string>
+     */
+    public function otherThanDocs(Ticket $ticket, string $commit): array
+    {
+        $main = $this->git->latest($ticket->folder, $this->gitHub->defaultBranch($ticket->repository));
+
+        return DocsOnly::others($this->git->changed($ticket->folder, $main, $commit));
+    }
+
     private function commit(Ticket $ticket): string
     {
         return $this->git->latest($ticket->folder, $ticket->branch());

@@ -163,6 +163,7 @@ final class ProjectController extends AbstractController
             'plan' => $plan,
             'problem' => $problem,
             'max' => self::MAX_PLAN,
+            'has_docs' => 'docs' === ($this->projects->tickets($project)[0]['kind'] ?? null),
             'has_tickets' => [] !== $this->projects->tickets($project),
         ], new Response(status: null === $problem ? 200 : 422));
     }
@@ -200,7 +201,7 @@ final class ProjectController extends AbstractController
             'epics' => $epics,
             'chosen' => $chosen,
             // Chosen before, but closed since, or no longer under an open epic.
-            'gone' => array_filter($gone, static fn (array $row): bool => 1 !== $row['started']),
+            'gone' => array_filter($gone, static fn (array $row): bool => 1 !== $row['started'] && 'docs' !== $row['kind']),
             'problem' => $problem,
         ], new Response(status: null === $problem ? 200 : 502));
     }
@@ -215,7 +216,7 @@ final class ProjectController extends AbstractController
      */
     private function data(int $project): array
     {
-        return ['project' => $this->project($project), 'queue' => $this->queue->of($project), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'stop' => $this->reviews->find($project), 'notes' => $this->notes->all($project), 'zone' => LocalTimeZone::get()];
+        return ['project' => $this->project($project), 'queue' => $this->queue->of($project), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'stop' => $this->reviews->find($project), 'notes' => array_filter($this->notes->all($project), static fn (array $note): bool => 'docs' !== $note['kind']), 'zone' => LocalTimeZone::get()];
     }
 
     /**

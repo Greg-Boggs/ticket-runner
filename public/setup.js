@@ -53,12 +53,12 @@ function copy(from) {
             continue;
         }
         settle(step);
-        // The steps that carry on follow the one that builds, which has the same choice now.
-        parts(step)[0].value = step.dataset.carriesOn === 'yes' ? '' : agent;
+        // Some steps follow the one that builds, which has the same choice now.
+        parts(step)[0].value = step.dataset.followsBuild === 'yes' ? '' : agent;
         showModels(step, model);
         showEfforts(step, effort);
     }
-    if (from.dataset.carriesOn === 'yes') {
+    if (from.dataset.followsBuild === 'yes') {
         parts(from)[0].value = '';
         showModels(from);
         showEfforts(from);

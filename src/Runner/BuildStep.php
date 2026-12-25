@@ -53,7 +53,7 @@ final readonly class BuildStep
     public function build(Ticket $ticket): Happening
     {
         // The agent may still be working even if its PR is open, so ask about the agent first.
-        $work = $this->agents->resume($ticket, AgentStep::Build, self::RESULT);
+        $work = $this->agents->resume($ticket, $ticket->firstStep(), self::RESULT);
         if (null === $work) {
             $pr = $this->pullRequests->open($ticket);
             // With a note from you there is more to do, even if the PR is there.
@@ -61,7 +61,7 @@ final readonly class BuildStep
                 return new Happening(TicketEvent::PrOpened, $pr->url, $pr->number);
             }
             if ($this->agents->hasBuilt($ticket)) {
-                $work = $this->agents->carryOn($ticket, AgentStep::Build, null, self::again($ticket), self::RESULT);
+                $work = $this->agents->carryOn($ticket, $ticket->firstStep(), null, self::again($ticket), self::RESULT);
             } else {
                 $work = $this->start($ticket);
             }
@@ -75,10 +75,14 @@ final readonly class BuildStep
 
     private function start(Ticket $ticket): Work
     {
-        $prompt = $this->prompts->write($ticket, AgentStep::Build);
-        $base = $this->git->latest($ticket->folder, $this->gitHub->defaultBranch($ticket->repository));
+        $prompt = $this->prompts->write($ticket, $ticket->firstStep());
+        $main = $this->gitHub->defaultBranch($ticket->repository);
+        if ('' === $main) {
+            throw new CannotContinue(\sprintf('%s has no commits yet, so there is nothing to branch from. Push one first, for example with a README.', $ticket->repository->name));
+        }
+        $base = $this->git->latest($ticket->folder, $main);
 
-        return $this->agents->start($ticket, AgentStep::Build, $base, $prompt, self::RESULT);
+        return $this->agents->start($ticket, $ticket->firstStep(), $base, $prompt, self::RESULT);
     }
 
     private function confirm(Ticket $ticket): Happening

@@ -7,6 +7,7 @@ namespace App\Runner;
 use App\Git\Git;
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
+use App\Go\GoButton;
 use App\Go\Orders;
 use App\Go\StopAt;
 use App\Storage\GoStore;
@@ -159,6 +160,9 @@ final readonly class QueueRunner
             if (null !== $ready) {
                 return new QueueEnd(QueueEndReason::ReadyForYou, $this->tickets->get((int) $ready['id']));
             }
+        }
+        if (GoButton::isAfterDocs($rows)) {
+            return new QueueEnd(QueueEndReason::DocsDone);
         }
         if (self::areOver($rows)) {
             return new QueueEnd(QueueEndReason::Finished);

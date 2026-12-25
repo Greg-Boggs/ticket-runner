@@ -8,6 +8,7 @@ use App\GitHub\GitHub;
 use App\Runner\AgentStep;
 use App\Runner\Finding;
 use App\Runner\Ticket;
+use App\Storage\ProjectStore;
 use App\Storage\StepSettingStore;
 
 /**
@@ -15,7 +16,7 @@ use App\Storage\StepSettingStore;
  */
 final readonly class PromptWriter
 {
-    public function __construct(private StepSettingStore $settings, private GitHub $gitHub)
+    public function __construct(private StepSettingStore $settings, private ProjectStore $projects, private GitHub $gitHub)
     {
     }
 
@@ -34,6 +35,7 @@ final readonly class PromptWriter
             }
 
             return match ($placeholder) {
+                Placeholder::Plan => (string) $this->projects->plan($ticket->projectId),
                 Placeholder::Ticket => '#'.$ticket->number,
                 Placeholder::TicketText => $this->issue($ticket),
                 Placeholder::Repository => $ticket->repository->name,
@@ -59,6 +61,9 @@ final readonly class PromptWriter
     {
         $issue = $this->gitHub->issue($ticket->repository, $ticket->number);
 
-        return \sprintf("# %s\n\n%s", $issue->title, $issue->body);
+        $text = \sprintf("# %s\n\n%s", $issue->title, $issue->body);
+
+        // The issue does not have the plan in it, and a reviewer cannot judge the docs without it.
+        return $ticket->isDocs ? $text."\n\n# The plan\n\n".$this->projects->plan($ticket->projectId) : $text;
     }
 }

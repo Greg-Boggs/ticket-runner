@@ -65,7 +65,7 @@ final class SetupControllerTest extends WebTestCase
     {
         $page = $this->client->request('GET', '/projects/1/setup');
         self::assertResponseIsSuccessful();
-        self::assertSame(['Do the ticket', 'Fix the tests', 'Review the PR', 'Fix the review', 'Fix a merge conflict'], $page->filter('legend')->each(static fn (Crawler $legend): string => $legend->text()));
+        self::assertSame(['Write the docs', 'Do the ticket', 'Fix the tests', 'Review the PR', 'Fix the review', 'Fix a merge conflict'], $page->filter('legend')->each(static fn (Crawler $legend): string => $legend->text()));
         self::assertSame(['Choose an agent', 'Codex', 'Claude'], self::options($page, 'build-agent'), 'T3 has no working Antigravity.');
         self::assertSame(['Same as “Do the ticket”', 'Codex', 'Claude'], self::options($page, 'fix_tests-agent'));
         self::assertJsonStringEqualsJsonString((string) json_encode([
@@ -151,7 +151,7 @@ final class SetupControllerTest extends WebTestCase
         $this->save(['build' => ['codex', 'gpt-9', ''], 'review' => ['codex', 'gpt-9', '']]);
         $this->client->request('GET', '/projects/1/setup');
         self::assertSame(PromptText::original(AgentStep::Build), $this->client->getCrawler()->filter('#build-prompt')->text(normalizeWhitespace: false));
-        self::assertSame(['ticket', 'ticket text', 'repository', 'branch', 'main branch'], $this->client->getCrawler()->filter('.step')->first()->filter('[data-insert]')->each(static fn (Crawler $button): string => $button->text()));
+        self::assertSame(['ticket', 'ticket text', 'repository', 'branch', 'main branch'], $this->client->getCrawler()->filter('.step')->eq(1)->filter('[data-insert]')->each(static fn (Crawler $button): string => $button->text()));
 
         $this->client->submitForm('Save', ['build[prompt]' => "Do [tickets].\r\nNow.", 'build[minutes]' => '5000']);
         self::assertResponseStatusCodeSame(422);
@@ -168,10 +168,10 @@ final class SetupControllerTest extends WebTestCase
         self::assertNull($this->settings->prompt(1, AgentStep::Review), 'The original is not saved.');
         self::assertNull($this->settings->find(1, AgentStep::FixTests), 'It still uses the build step\'s agent.');
         $this->client->followRedirect();
-        self::assertSelectorTextContains('summary', 'your own prompt');
+        self::assertAnySelectorTextContains('summary', 'your own prompt');
 
         // What "Restore the original" puts back.
-        $this->client->submitForm('Save', ['build[prompt]' => (string) $this->client->getCrawler()->filter('.step')->first()->filter('[data-original]')->attr('data-original')]);
+        $this->client->submitForm('Save', ['build[prompt]' => (string) $this->client->getCrawler()->filter('.step')->eq(1)->filter('[data-original]')->attr('data-original')]);
         self::assertNull($this->settings->prompt(1, AgentStep::Build));
     }
 
@@ -194,6 +194,16 @@ final class SetupControllerTest extends WebTestCase
         new FindingStore($this->database)->save(1, [new Finding(1, 'high', 'a.php', 'It uses [PR].')]);
         self::assertSame(['ticket' => 5, 'text' => $prefix."\n\n#50: 1. [high] a.php: It uses [PR].", 'notes' => []], $this->preview('fix_review', '[PR]: [findings]'));
         self::assertSame(['ticket' => 5, 'text' => 'Look at #50, abc.', 'notes' => []], $this->preview('review', 'Look at [PR], [commit].'));
+    }
+
+    public function testPreviewOfTheDocs(): void
+    {
+        $this->projects->addTicket(1, 6, 'Ticket 6', null);
+        self::assertSame(['ticket' => 1, 'text' => 'Do #1 from: What you want to have built.', 'notes' => ['The ticket for the docs is not made yet, so its number is an example.', '#1 has no plan now, so an example is shown.']], $this->preview('docs', 'Do [ticket] from: [plan]'));
+        $this->projects->savePlan(1, 'A shop with [PR] in it.');
+        $this->projects->addTicket(1, 7, 'Write the docs', null, true);
+        self::assertSame(['ticket' => 7, 'text' => 'Do #7 from: A shop with [PR] in it.', 'notes' => []], $this->preview('docs', 'Do [ticket] from: [plan]'));
+        self::assertSame(6, $this->preview('build', 'Do [ticket].')['ticket'] ?? null);
     }
 
     /**

@@ -9,6 +9,7 @@ namespace App\Runner;
  */
 enum AgentStep: string
 {
+    case Docs = 'docs';
     case Build = 'build';
     case FixTests = 'fix_tests';
     case Review = 'review';
@@ -18,6 +19,7 @@ enum AgentStep: string
     public function label(): string
     {
         return match ($this) {
+            self::Docs => 'Write the docs',
             self::Build => 'Do the ticket',
             self::FixTests => 'Fix the tests',
             self::Review => 'Review the PR',
@@ -33,7 +35,15 @@ enum AgentStep: string
     {
         return match ($this) {
             self::FixTests, self::FixReview, self::FixConflict => true,
-            self::Build, self::Review => false,
+            self::Docs, self::Build, self::Review => false,
         };
+    }
+
+    /**
+     * Whether the step uses the agent of the build step as long as you choose no other.
+     */
+    public function followsBuild(): bool
+    {
+        return $this->carriesOn() || self::Docs === $this;
     }
 }

@@ -145,7 +145,7 @@ final readonly class AgentWork
      */
     public function hasBuilt(Ticket $ticket): bool
     {
-        return null !== $this->jobs->last($ticket->id, AgentStep::Build->value);
+        return null !== $this->jobs->last($ticket->id, $ticket->firstStep()->value);
     }
 
     /**
@@ -216,7 +216,7 @@ final readonly class AgentWork
         if (null !== $ticket->buildThread) {
             return $this->t3->show($ticket->buildThread);
         }
-        $job = $this->jobs->last($ticket->id, AgentStep::Build->value);
+        $job = $this->jobs->last($ticket->id, $ticket->firstStep()->value);
 
         return null === $job ? null : $this->thread($ticket, $job);
     }
@@ -399,12 +399,12 @@ final readonly class AgentWork
     }
 
     /**
-     * The steps that fix something use the build step's agent unless they have their own.
+     * The steps that write the docs or fix something use the build step's agent unless they have their own.
      */
     private function setting(Ticket $ticket, AgentStep $step): StepSetting
     {
         $setting = $this->settings->find($ticket->projectId, $step);
-        if (null === $setting && $step->carriesOn()) {
+        if (null === $setting && $step->followsBuild()) {
             $setting = $this->settings->find($ticket->projectId, AgentStep::Build);
             $limit = $this->settings->timeLimit($ticket->projectId, $step);
             if (null !== $setting && null !== $limit) {

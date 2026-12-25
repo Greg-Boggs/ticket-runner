@@ -20,6 +20,23 @@ final class PromptText
     public static function original(AgentStep $step): string
     {
         return match ($step) {
+            AgentStep::Docs => <<<'PROMPT'
+                Write the documentation for a new project in [repository], from the plan at the end. This is GitHub issue [ticket].
+
+                You are in a new worktree on the branch [branch]. Stay on it. Follow the repository's own instructions if it has any.
+
+                The project is built from these docs, by agents that have not seen the plan. Describe what the project is for, what it does and does not do, how it is put together, and how to run and test it. Use README.md, and Markdown files in docs/ for what is too long for it. Be exact, and keep it short.
+
+                If the plan leaves something open, make a reasonable choice and write it down as an assumption. If it contradicts itself, say so in the docs and report it as undone.
+
+                Do not write any code or configuration. The app stops if the PR changes anything but documentation.
+
+                When the work is done, push this branch and open one PR against [main branch], with "Closes [ticket]" in its description. Do not merge it.
+
+                # The plan
+
+                [plan]
+                PROMPT,
             AgentStep::Build => <<<'PROMPT'
                 Do GitHub issue [ticket] in [repository]. Do not start any other ticket.
 

@@ -144,7 +144,7 @@ final class SetupController extends AbstractController
 
         return $this->render('setup/page.html.twig', [
             'project' => $project,
-            'steps' => array_map(static fn (AgentStep $step): array => ['value' => $step->value, 'label' => $step->label(), 'carriesOn' => $step->carriesOn(), 'original' => PromptText::original($step), 'placeholders' => Placeholder::in($step)], AgentStep::cases()),
+            'steps' => array_map(static fn (AgentStep $step): array => ['value' => $step->value, 'label' => $step->label(), 'carriesOn' => $step->carriesOn(), 'followsBuild' => $step->followsBuild(), 'original' => PromptText::original($step), 'placeholders' => Placeholder::in($step)], AgentStep::cases()),
             'maxMinutes' => Setup::MAX_MINUTES,
             'choices' => $choices,
             'problems' => $problems,
@@ -161,7 +161,7 @@ final class SetupController extends AbstractController
     private function saved(int $project, AgentStep $step): array
     {
         $limit = $this->settings->timeLimit($project, $step)
-            ?? ($step->carriesOn() ? $this->settings->timeLimit($project, AgentStep::Build) : null)
+            ?? ($step->followsBuild() ? $this->settings->timeLimit($project, AgentStep::Build) : null)
             ?? StepSetting::TIME_LIMIT;
 
         return ['prompt' => $this->settings->prompt($project, $step) ?? PromptText::original($step), 'minutes' => (string) max(1, intdiv($limit, 60))];

@@ -141,6 +141,16 @@ Browser  <->  Ticket Runner  ->  t3 thread ...  ->  Claude or Codex
 
 **GitHub holds the real state of the work.** Epics are issues labelled `epic`. Tickets are sub-issues of their epic. "Blocked by" uses GitHub's own issue dependencies. The SQLite file holds only what GitHub cannot: queue order, prompts, attempts and history.
 
+## Writing the docs
+
+The app makes one GitHub issue for the docs and runs it like any other ticket: one branch, one PR, its tests, an AI review, and your notes. Three things are different.
+
+- The agent and the reviewer get your whole plan.
+- The PR may only change documentation. That is everything in `docs/`, Markdown and similar files anywhere, and files such as `LICENSE`. The app looks at the list of changed files each time there is a new commit.
+- The PR may go on without tests, because a new repository has none. The review page says that no tests ran.
+
+The repository needs at least one commit, because there is nothing to branch from without one.
+
 ## What happens to a ticket
 
 | State | The app does | Next |
@@ -161,7 +171,7 @@ Browser  <->  Ticket Runner  ->  t3 thread ...  ->  Claude or Codex
 | Step | Result |
 |---|---|
 | Create epics, create tickets | List of issue numbers |
-| Build | PR number, short summary, how to try it, anything left undone |
+| Write the docs, build | PR number, short summary, how to try it, anything left undone |
 | Fix tests | Fixed, or not caused by this PR, with a reason |
 | Review | List of findings, each with severity, file, and what is wrong. May be empty |
 | Fix review | For each finding: fixed, or not fixed with a reason |
@@ -175,7 +185,8 @@ The app does not take an agent's word for it. After each step it checks GitHub f
 - An agent runs past its time limit, 2 hours by default.
 - An agent asks a question.
 - An agent says the test failure is not caused by its PR.
-- The PR has no tests at all, unless the project is set to allow that.
+- The PR has no tests at all, unless the project is set to allow that or the PR is for the docs.
+- The PR for the docs changes a file that is not documentation. The app names the files.
 
 The queue carries on with tickets that do not depend on the stuck one. **If 3 tickets in a row get stuck, the whole queue pauses.** At that point something is wrong with the project, and carrying on would only burn through your usage limit. A merge starts the count again. The queue goes on once you have decided on all three.
 

@@ -7,7 +7,9 @@
 {% block body %}
     <h1>Plan of {{ project.name }}</h1>
     <p>Say what you want to have built. The project’s docs, epics and tickets are made from this. Nothing starts when you save.</p>
-    {% if has_tickets %}
+    {% if has_docs %}
+        <p class="notice">The docs are already made from this plan. A change here does not change them. You can send notes on the <a href="{{ path('review', {project: project.id}) }}">review page</a>.</p>
+    {% elseif has_tickets %}
         <p class="notice">This project already has its tickets, so the plan is not used.</p>
     {% else %}
         <p>Are the epics and tickets on GitHub already? Then you need no plan. <a href="{{ path('project_choose', {project: project.id}) }}">Choose tickets</a></p>
