@@ -35,6 +35,11 @@ final readonly class WorkCommand
 
             return Command::FAILURE;
         }
+        // A plain death would leave a "t3" or "gh" command running. An exit stops it on the way out.
+        pcntl_async_signals(true);
+        foreach ([\SIGINT, \SIGTERM, \SIGHUP] as $signal) {
+            pcntl_signal($signal, static fn () => exit(0));
+        }
         $this->store->nobodyIsBusy();
         $onChange = $this->progress->to($io);
         while (true) {

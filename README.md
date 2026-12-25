@@ -28,7 +28,7 @@ This runs outside DDEV, because it needs your own `t3` and `gh` sign-ins. You ne
 php bin/console serve
 ```
 
-`serve` prints an address that only your own computer can open. There you can add a project, choose its tickets, choose an agent for each step, press Go, watch the queue and decide on stuck tickets. Tickets are only worked on while `serve` is running. If you stop it in the middle of one, it carries on from there the next time.
+It prints an address that only your own computer can open. There you can add a project, choose its tickets, choose an agent for each step, press Go, watch the queue and decide on stuck tickets. Tickets are only worked on while it is running. You can close the browser. If you stop it with Ctrl+C in the middle of a ticket, it carries on from there the next time. If you run it twice, the second one only prints the address of the first.
 
 The same work can be started without the browser, while `serve` is not running:
 

@@ -9,12 +9,14 @@ use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Component\Process\Process;
 
-#[AsCommand('serve', 'Show the pages in your browser, and work when you press Go')]
+#[AsCommand('serve', 'Show the pages in your browser, and work when you press Go. This is what runs if you give no command')]
 final readonly class ServeCommand
 {
+    private const int PORT = 47800;
+
     public function __construct(
+        private RunningCopy $copy,
         #[Autowire('%kernel.project_dir%/public')]
         private string $public,
         #[Autowire('%kernel.project_dir%/bin/console')]
@@ -22,47 +24,117 @@ final readonly class ServeCommand
     ) {
     }
 
-    public function __invoke(SymfonyStyle $io, #[Option('The port to use')] int $port = 47800): int
+    public function __invoke(SymfonyStyle $io, #[Option('The port to use. Without this, it is 47800 or the next one that is free')] ?int $port = null): int
     {
-        // Anyone who can open the pages can see your code and press Go. So the address is not a choice.
-        $address = '127.0.0.1:'.$port;
-        // The built program has another web server than PHP does. Its settings are in packaging/php.ini.
-        // Without the E, PHP's own server hides the environment, and the pages would read another data folder than the runner.
-        // A long list of tickets is a form with many fields.
-        $web = new Process(\function_exists('frankenphp_log')
-            ? [\PHP_BINARY, 'php-server', '--listen', $address, '--root', $this->public]
-            : [\PHP_BINARY, '-d', 'variables_order=EGPCS', '-d', 'max_input_vars=10000', '-S', $address, '-t', $this->public], timeout: null);
-        // The runner has nothing to do with the web server, so closing the browser does not stop it.
-        $runner = new Process([\PHP_BINARY, $this->console, 'work'], timeout: null);
         $stop = false;
         $onSignal = static function () use (&$stop): void {
             $stop = true;
         };
         pcntl_async_signals(true);
-        pcntl_signal(\SIGINT, $onSignal);
-        pcntl_signal(\SIGTERM, $onSignal);
+        foreach ([\SIGINT, \SIGTERM, \SIGHUP] as $signal) {
+            pcntl_signal($signal, $onSignal);
+        }
 
-        $web->start();
-        $io->writeln(\sprintf('Ticket Runner is at http://127.0.0.1:%d. Press Ctrl+C to stop.', $port));
-        $startAt = 0;
-        while (!$stop && $web->isRunning()) {
-            if (!$runner->isRunning() && time() >= $startAt) {
-                // If it dies, it picks up where it was. The pause keeps it from starting over and over.
-                $startAt = time() + 10;
-                $runner->start(static function (string $type, string $text) use ($io): void {
-                    $io->write($text);
-                });
+        if (!$this->copy->start()) {
+            $address = $this->copy->address();
+            $io->writeln(null === $address ? 'Ticket Runner is already starting.' : \sprintf('Ticket Runner is already running at %s', $address));
+
+            return Command::SUCCESS;
+        }
+        $this->copy->stopLeftovers();
+
+        $free = $this->freePort($port);
+        if (null === $free) {
+            $this->copy->end();
+            $io->error(null === $port
+                ? \sprintf('Ports %d to %d are all in use. Choose another one with --port=<number>.', self::PORT, self::PORT + 9)
+                : \sprintf('Port %d cannot be used. Another program may be using it. Choose another one, or leave out --port.', $port));
+
+            return Command::FAILURE;
+        }
+        $address = 'http://127.0.0.1:'.$free;
+        $this->copy->note($address);
+
+        $said = '';
+        $web = new KeptProcess($this->webServer($free), static function (string $text) use (&$said): void {
+            $said = substr($said.$text, -2000);
+        });
+        // The runner has nothing to do with the web server, so closing the browser does not stop it.
+        $runner = new KeptProcess([\PHP_BINARY, $this->console, 'work'], $io->write(...));
+
+        $web->keep();
+        // Notes the process at once. If this copy is killed now, the next one still finds it.
+        $this->copy->note($address, $web->seen());
+        while (!$stop && $web->isRunning() && !$this->answers($free)) {
+            usleep(50_000);
+        }
+        if (!$stop && !$web->isRunning()) {
+            $this->copy->end();
+            $io->error('The web server does not start. '.trim($said));
+
+            return Command::FAILURE;
+        }
+        if (!$stop) {
+            $io->writeln(\sprintf('Ticket Runner is at %s', $address));
+            $io->writeln('You can close the browser, and the work goes on. Press Ctrl+C here to stop.');
+        }
+        while (!$stop) {
+            $webStarted = $web->keep();
+            $runnerStarted = $runner->keep();
+            if ($webStarted) {
+                $io->writeln('The web server stopped, and was started again.');
+            }
+            if ($webStarted || $runnerStarted) {
+                $this->copy->note($address, $web->seen() + $runner->seen());
             }
             usleep(200_000);
         }
-        $runner->stop(3);
-        $web->stop(3);
-        if ($stop) {
-            return Command::SUCCESS;
-        }
-        // The web server only ends on its own if it could not start.
-        $io->error(trim($web->getErrorOutput()) ?: 'The web server stopped.');
+        $runner->stop();
+        $web->stop();
+        $this->copy->end();
 
-        return Command::FAILURE;
+        return Command::SUCCESS;
+    }
+
+    /**
+     * Anyone who can open the pages can see your code and press Go. So the address is not a choice.
+     *
+     * @return list<string>
+     */
+    private function webServer(int $port): array
+    {
+        // The built program has another web server than PHP does. Its settings are in packaging/php.ini.
+        if (Program::isBuilt()) {
+            return [\PHP_BINARY, 'php-server', '--listen', '127.0.0.1:'.$port, '--root', $this->public];
+        }
+
+        // Without the E, this server hides the environment, and the pages would read another data folder than the runner.
+        // A long list of tickets is a form with many fields.
+        return [\PHP_BINARY, '-d', 'variables_order=EGPCS', '-d', 'max_input_vars=10000', '-S', '127.0.0.1:'.$port, '-t', $this->public];
+    }
+
+    private function freePort(?int $wanted): ?int
+    {
+        foreach (null === $wanted ? range(self::PORT, self::PORT + 9) : [$wanted] as $port) {
+            $socket = $port > 0 && $port < 65536 ? @stream_socket_server('tcp://127.0.0.1:'.$port) : false;
+            if (false !== $socket) {
+                fclose($socket);
+
+                return $port;
+            }
+        }
+
+        return null;
+    }
+
+    private function answers(int $port): bool
+    {
+        $socket = @stream_socket_client('tcp://127.0.0.1:'.$port, timeout: 1);
+        if (false === $socket) {
+            return false;
+        }
+        fclose($socket);
+
+        return true;
     }
 }

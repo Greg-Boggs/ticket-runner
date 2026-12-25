@@ -19,6 +19,7 @@ final class Application extends BaseApplication
         // Only a built program has this file. See packaging/build.sh.
         $file = $kernel->getProjectDir().'/VERSION';
         $this->setVersion(is_file($file) ? trim((string) file_get_contents($file)) : 'development version');
+        $this->setDefaultCommand('serve');
     }
 
     public function getLongVersion(): string
