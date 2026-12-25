@@ -58,6 +58,14 @@ final readonly class T3
         return new Outcome($outcome->kind, $outcome->threadId ?? $threadId, $outcome->result, $outcome->message);
     }
 
+    /**
+     * Sets who answers the next message in a thread.
+     */
+    public function configure(string $threadId, AgentChoice $agent): void
+    {
+        $this->read(['configure', $threadId, ...$agent->arguments()]);
+    }
+
     public function show(string $threadId): Thread
     {
         $data = $this->read(['show', $threadId, '--messages', '1']);

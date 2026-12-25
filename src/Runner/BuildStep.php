@@ -7,12 +7,6 @@ namespace App\Runner;
 use App\Git\Git;
 use App\GitHub\GitHub;
 use App\GitHub\Issue;
-use App\GitHub\PullRequest;
-use App\GitHub\PullRequestState;
-use App\Storage\JobStore;
-use App\Storage\StepSettingStore;
-use App\T3\OutcomeKind;
-use App\T3\T3;
 use App\Ticket\TicketEvent;
 
 /**
@@ -33,10 +27,9 @@ final readonly class BuildStep
 
     public function __construct(
         private GitHub $gitHub,
-        private T3 $t3,
+        private PullRequests $pullRequests,
         private Git $git,
-        private JobStore $jobs,
-        private StepSettingStore $settings,
+        private AgentWork $agents,
     ) {
     }
 
@@ -56,49 +49,28 @@ final readonly class BuildStep
     public function build(Ticket $ticket): Happening
     {
         // An earlier run may have got this far before it stopped.
-        $pr = $this->openPullRequest($ticket);
+        $pr = $this->pullRequests->open($ticket);
         if (null !== $pr) {
             return new Happening(TicketEvent::PrOpened, $pr->url, $pr->number);
         }
 
-        $setting = $this->settings->find($ticket->projectId, AgentStep::Build)
-            ?? throw new CannotContinue('Choose an agent for the build step first.');
         $issue = $this->gitHub->issue($ticket->repository, $ticket->number);
         $base = $this->git->latest($ticket->folder, $this->gitHub->defaultBranch($ticket->repository));
+        $outcome = $this->agents->start($ticket, AgentStep::Build, 1, self::prompt($ticket, $issue), self::RESULT, $base, $ticket->branch());
 
-        $prompt = self::prompt($ticket, $issue);
-        $agent = $setting->agent;
-        $job = $this->jobs->start($ticket->id, AgentStep::Build->value, 1, $prompt, $agent->agent, $agent->model, $agent->effort());
-        $outcome = $this->t3->start($ticket->folder, \sprintf('#%d %s (job %d)', $ticket->number, $issue->title, $job), $prompt, $agent, $base, $ticket->branch(), self::RESULT, $setting->timeLimit);
-        if (null !== $outcome->threadId) {
-            $this->jobs->useThread($job, $outcome->threadId);
-        }
-        $this->jobs->finish($job, $outcome->kind->value, $outcome->result ?? ['message' => $outcome->message]);
+        // What the agent says about its PR does not count. What GitHub says does.
+        $happening = AgentWork::problem($outcome) ?? $this->confirm($ticket);
 
-        return match ($outcome->kind) {
-            // What the agent says about its PR does not count. What GitHub says does.
-            OutcomeKind::Completed, OutcomeKind::BadResult => $this->confirm($ticket, $outcome->threadId),
-            OutcomeKind::AskedQuestion => new Happening(TicketEvent::AgentAskedQuestion, $outcome->message, buildThread: $outcome->threadId),
-            OutcomeKind::TimedOut => new Happening(TicketEvent::AgentTimedOut, $outcome->message, buildThread: $outcome->threadId),
-            OutcomeKind::Failed => new Happening(TicketEvent::AgentFailed, $outcome->message, buildThread: $outcome->threadId),
-            OutcomeKind::Refused, OutcomeKind::Unknown => throw new CannotContinue('T3 did not confirm the build: '.$outcome->message),
-        };
+        return new Happening($happening->event, $happening->detail, $happening->prNumber, $outcome->threadId);
     }
 
-    private function confirm(Ticket $ticket, ?string $thread): Happening
+    private function confirm(Ticket $ticket): Happening
     {
-        $pr = $this->openPullRequest($ticket);
+        $pr = $this->pullRequests->open($ticket);
 
         return null === $pr
-            ? new Happening(TicketEvent::PrMissing, \sprintf('The agent finished, but GitHub has no open PR for the branch "%s".', $ticket->branch()), buildThread: $thread)
-            : new Happening(TicketEvent::PrOpened, $pr->url, $pr->number, $thread);
-    }
-
-    private function openPullRequest(Ticket $ticket): ?PullRequest
-    {
-        $pr = $this->gitHub->pullRequestFor($ticket->repository, $ticket->branch());
-
-        return PullRequestState::Open === $pr?->state ? $pr : null;
+            ? new Happening(TicketEvent::PrMissing, \sprintf('The agent finished, but GitHub has no open PR for the branch "%s".', $ticket->branch()))
+            : new Happening(TicketEvent::PrOpened, $pr->url, $pr->number);
     }
 
     private static function prompt(Ticket $ticket, Issue $issue): string

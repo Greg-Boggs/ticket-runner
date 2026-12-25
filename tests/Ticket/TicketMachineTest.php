@@ -57,7 +57,6 @@ final class TicketMachineTest extends TestCase
      */
     public static function stuckCases(): iterable
     {
-        yield 'no PR' => [State::Building, Event::PrMissing, StuckReason::PrMissing];
         yield 'PR closed during tests' => [State::Testing, Event::PrMissing, StuckReason::PrMissing];
         yield 'tests never finish' => [State::Testing, Event::TestsNeverFinished, StuckReason::TestsNeverFinished];
         yield 'no tests' => [State::Testing, Event::NoTestsFound, StuckReason::NoTests];
@@ -66,6 +65,7 @@ final class TicketMachineTest extends TestCase
         foreach ([State::Building, State::FixingTests, State::Reviewing, State::FixingReview, State::FixingConflict] as $state) {
             yield $state->value.' asks' => [$state, Event::AgentAskedQuestion, StuckReason::AgentAskedQuestion];
             yield $state->value.' times out' => [$state, Event::AgentTimedOut, StuckReason::AgentTimedOut];
+            yield $state->value.' loses its PR' => [$state, Event::PrMissing, StuckReason::PrMissing];
             yield $state->value.' fails' => [$state, Event::AgentFailed, StuckReason::AgentFailed];
         }
     }
