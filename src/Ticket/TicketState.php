@@ -18,4 +18,15 @@ enum TicketState: string
     case Stuck = 'stuck';
     case Done = 'done';
     case Skipped = 'skipped';
+
+    /**
+     * Whether nothing more happens to the ticket unless the runner is on.
+     */
+    public function needsRunner(): bool
+    {
+        return match ($this) {
+            self::Waiting, self::ReadyForYou, self::Stuck, self::Done, self::Skipped => false,
+            default => true,
+        };
+    }
 }

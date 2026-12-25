@@ -1,0 +1,63 @@
+{% macro time(at, zone, format = 'M j, H:i') %}<time datetime="{{ at|date('c', 'UTC') }}">{{ at|date(format, zone) }}</time>{% endmacro %}
+{% import _self as show %}
+{% set github = 'https://github.com/' ~ ticket.repository.name %}
+<h1>#{{ ticket.number }} {{ ticket.title }}</h1>
+<p class="state{{ reason ? ' stuck' }}" data-say="#{{ ticket.number }} is {{ state }}">{{ state|capitalize }}{{ reason ? ': ' ~ reason }}</p>
+{% if reason and history and history[0].detail %}<p class="text">{{ history[0].detail }}</p>{% endif %}
+{% if idle %}<p class="notice">The runner is stopped, so nothing is happening. To carry on, run <code>ticket:run {{ ticket.projectId }} {{ ticket.number }}</code>.</p>{% endif %}
+<ul class="links">
+    <li><a href="{{ github }}/issues/{{ ticket.number }}">Issue #{{ ticket.number }}</a></li>
+    {% if ticket.prNumber %}<li><a href="{{ github }}/pull/{{ ticket.prNumber }}">PR #{{ ticket.prNumber }}</a></li>{% endif %}
+</ul>
+
+<h2>Agents</h2>
+{% for job in jobs %}
+    <article class="job">
+        <h3>{{ job.step|capitalize }}{{ job.attempt > 1 ? ', try ' ~ job.attempt }}</h3>
+        <p class="dim">
+            {{ job.agent }}, {{ job.model }}{{ job.effort ? ', ' ~ job.effort ~ ' effort' }}.
+            {{ show.time(job.startedAt, zone) }}{% if job.endedAt %} to {{ show.time(job.endedAt, zone, job.startedAt|date('Ymd', zone) == job.endedAt|date('Ymd', zone) ? 'H:i' : 'M j, H:i') }}{% endif %}
+        </p>
+        <p>
+            {%- if job.isLimited -%}
+                <strong>Waiting for a usage limit{% if job.limitResetsAt %} until {{ show.time(job.limitResetsAt, zone) }}{% endif %}</strong>
+            {%- elseif job.outcome -%}
+                {{ job.outcome|capitalize }}
+            {%- else -%}
+                <strong>{{ idle ? 'Not finished' : 'Working' }}</strong>
+            {%- endif -%}
+        </p>
+        {% for line in job.result %}<p class="text">{{ line }}</p>{% endfor %}
+        {% if job.hasChat %}<p><a href="{{ path('ticket_thread', {project: ticket.projectId, number: ticket.number, job: job.id}) }}">Open chat<span class="unseen"> of {{ job.step }}, try {{ job.attempt }}</span></a></p>{% endif %}
+        <details id="prompt-{{ job.id }}">
+            <summary>What it was asked</summary>
+            <pre>{{ job.prompt }}</pre>
+        </details>
+    </article>
+{% else %}
+    <p class="dim">No agent has started yet.</p>
+{% endfor %}
+
+{% if findings %}
+    <h2>Review findings</h2>
+    <ol class="findings">
+        {% for finding in findings %}
+            <li>
+                <p class="text"><strong>{{ finding.severity|capitalize }}</strong>, <code>{{ finding.file }}</code>: {{ finding.problem }}</p>
+                <p class="text dim">{{ finding.fixed is null ? 'Not answered yet.' : (finding.fixed ? 'Fixed. ' : 'Not fixed. ') ~ finding.reason }}</p>
+            </li>
+        {% endfor %}
+    </ol>
+{% endif %}
+
+<h2>History</h2>
+{% if history %}
+    <ol class="history" reversed>
+        {% for row in history %}
+            <li>{{ show.time(row.at, zone) }} {{ row.event|replace({'_': ' '})|capitalize }}, now {{ row.state|replace({'_': ' '}) }}
+                {% if row.detail %}<p class="text dim">{{ row.detail }}</p>{% endif %}</li>
+        {% endfor %}
+    </ol>
+{% else %}
+    <p class="dim">Nothing has happened yet.</p>
+{% endif %}

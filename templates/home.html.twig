@@ -2,5 +2,9 @@
 
 {% block body %}
     <h1>Ticket Runner</h1>
-    <p>No projects yet.</p>
+    {% if ticket %}
+        <p>Last worked on: <a href="{{ path('ticket', {project: ticket.projectId, number: ticket.number}) }}">#{{ ticket.number }} {{ ticket.title }}</a></p>
+    {% else %}
+        <p>No tickets yet.</p>
+    {% endif %}
 {% endblock %}

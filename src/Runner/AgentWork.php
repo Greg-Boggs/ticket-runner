@@ -75,9 +75,7 @@ final readonly class AgentWork
             return new Work(self::finished($job), $commit);
         }
 
-        $thread = null === $job['thread']
-            ? $this->t3->find($ticket->folder, self::title($ticket, $step, $id), self::branch($ticket, $step, (int) $job['attempt']))
-            : $this->t3->show((string) $job['thread']);
+        $thread = $this->thread($ticket, $job);
         // A new thread always has our message in it. An old one has it if there was a run since.
         if (null === $thread || (null !== $job['runs_before'] && $thread->runs <= $job['runs_before'] && !$thread->status->isWorking())) {
             $this->jobs->finish($id, self::NEVER_STARTED, null);
@@ -89,6 +87,21 @@ final readonly class AgentWork
         }
 
         return new Work($this->close($id, $this->watch($ticket, $id, $this->setting($ticket, $step)->timeLimit, $thread, $schema)), $commit);
+    }
+
+    /**
+     * Looks up a job's thread in T3, even if T3 never got to say which one it was.
+     *
+     * @param array<string, scalar|null> $job
+     */
+    public function thread(Ticket $ticket, array $job): ?Thread
+    {
+        if (null !== $job['thread']) {
+            return $this->t3->show((string) $job['thread']);
+        }
+        $step = AgentStep::from((string) $job['step']);
+
+        return $this->t3->find($ticket->folder, self::title($ticket, $step, (int) $job['id']), self::branch($ticket, $step, (int) $job['attempt']));
     }
 
     /**

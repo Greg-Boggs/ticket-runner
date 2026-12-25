@@ -49,6 +49,21 @@ final readonly class TicketStore
     }
 
     /**
+     * @return list<array<string, scalar|null>> oldest first
+     */
+    public function history(int $id): array
+    {
+        return $this->database->select('SELECT at, event, state, detail FROM history WHERE ticket_id = :id ORDER BY id', ['id' => $id]);
+    }
+
+    public function lastWorkedOn(): ?Ticket
+    {
+        $row = $this->database->select('SELECT ticket_id FROM history ORDER BY id DESC LIMIT 1')[0] ?? null;
+
+        return null === $row ? null : $this->get((int) $row['ticket_id']);
+    }
+
+    /**
      * Saves where the ticket is now together with the history of how it got there.
      */
     public function advance(Ticket $from, TicketProgress $to, Happening $happening): Ticket

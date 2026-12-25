@@ -1,0 +1,163 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Controller;
+
+use App\Runner\Finding;
+use App\Runner\Happening;
+use App\Runner\RunnerLock;
+use App\Storage\Database;
+use App\Storage\DataFolder;
+use App\Storage\FindingStore;
+use App\Storage\JobStore;
+use App\Storage\ProjectStore;
+use App\Storage\TicketStore;
+use App\Ticket\StuckReason;
+use App\Ticket\TicketEvent;
+use App\Ticket\TicketProgress;
+use App\Ticket\TicketState;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Filesystem\Filesystem;
+
+final class TicketControllerTest extends WebTestCase
+{
+    private const string BAD = '<script>alert("x")</script>';
+
+    private string $folder;
+    private KernelBrowser $client;
+    private Database $database;
+    private MockClock $clock;
+    private int $ticket;
+
+    protected function setUp(): void
+    {
+        $this->folder = sys_get_temp_dir().'/ticket-runner-test-'.bin2hex(random_bytes(6));
+        mkdir($this->folder);
+        $_ENV['TICKET_RUNNER_DATA'] = $_SERVER['TICKET_RUNNER_DATA'] = $this->folder.'/data';
+        $_ENV['T3_COMMAND'] = $_SERVER['T3_COMMAND'] = __DIR__.'/../Fake/t3';
+        $_ENV['FAKE_T3'] = $this->folder.'/t3';
+        $this->client = self::createClient();
+        $this->clock = new MockClock('2027-01-01');
+        $this->database = new Database(new DataFolder($this->folder.'/data'), __DIR__.'/../../migrations');
+        $projects = new ProjectStore($this->database, $this->clock);
+        $this->ticket = $projects->addTicket($projects->add('Shop', 'example/shop', '/shop', 'someone'), 289, 'Fix '.self::BAD, null);
+    }
+
+    protected function tearDown(): void
+    {
+        parent::tearDown();
+        unset($_ENV['TICKET_RUNNER_DATA'], $_SERVER['TICKET_RUNNER_DATA'], $_ENV['T3_COMMAND'], $_SERVER['T3_COMMAND'], $_ENV['FAKE_T3']);
+        (new Filesystem())->remove($this->folder);
+    }
+
+    public function testATicketThatHasNotStarted(): void
+    {
+        $this->client->request('GET', '/');
+        self::assertSelectorTextContains('main', 'No tickets yet.');
+
+        $this->client->request('GET', '/projects/1/tickets/289');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('.state', 'Waiting');
+        self::assertSelectorNotExists('main .notice:not([hidden])');
+    }
+
+    public function testEachJobShowsWhoDidItAndWhatCameOfIt(): void
+    {
+        $this->advance(TicketEvent::Started, TicketState::Building);
+        $jobs = new JobStore($this->database, $this->clock);
+        $jobs->finish($jobs->start($this->ticket, 'build', 1, 'Do '.self::BAD, 'codex', 'some-model', 'high'), 'completed', ['pr' => 351, 'summary' => 'Did '.self::BAD, 'undone' => 'The docs.']);
+        $this->advance(TicketEvent::PrOpened, TicketState::Reviewing, detail: self::BAD, pr: 351);
+        $jobs->start($this->ticket, 'review', 2, 'Review it.', 'claudeAgent', 'other-model', null);
+        (new FindingStore($this->database))->save($this->ticket, [new Finding(1, 'high', self::BAD, self::BAD, false, self::BAD)]);
+
+        $page = $this->client->request('GET', '/projects/1/tickets/289');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('h1', '#289 Fix '.self::BAD);
+        self::assertSame('https://github.com/example/shop/pull/351', $page->selectLink('PR #351')->link()->getUri());
+        self::assertCount(1, $page->selectLink('Open chat of review, try 2'));
+        self::assertCount(0, $page->selectLink('Open chat of build, try 1'), 'It ended without a thread.');
+        [$review, $build] = [$page->filter('.job')->eq(0)->text(), $page->filter('.job')->eq(1)->text()];
+        self::assertStringContainsString('Review, try 2 claudeAgent, other-model.', $review);
+        self::assertStringContainsString('codex, some-model, high effort.', $build);
+        self::assertStringContainsString('Completed Did '.self::BAD, $build);
+        self::assertStringContainsString('Not done: The docs.', $build);
+        self::assertStringNotContainsString('<script>alert', (string) $this->client->getResponse()->getContent());
+        self::assertCount(1, $page->filter('script'));
+        self::assertStringContainsString("script-src 'self'", (string) $this->client->getResponse()->headers->get('Content-Security-Policy'));
+
+        $this->client->request('GET', '/');
+        self::assertSelectorExists('a[href="/projects/1/tickets/289"]');
+    }
+
+    public function testItSaysWhenTheRunnerIsStopped(): void
+    {
+        $this->advance(TicketEvent::Started, TicketState::Building);
+        (new JobStore($this->database, $this->clock))->start($this->ticket, 'build', 1, 'Do it.', 'codex', 'some-model', null);
+        $this->client->request('GET', '/projects/1/tickets/289/now');
+        self::assertSelectorTextContains('.notice', 'ticket:run 1 289');
+        self::assertSelectorTextContains('.job', 'Not finished');
+
+        $lock = new RunnerLock(new DataFolder($this->folder.'/data'));
+        $lock->acquire();
+        $this->client->request('GET', '/projects/1/tickets/289/now');
+        self::assertSelectorNotExists('.notice');
+        self::assertSelectorTextContains('.job', 'Working');
+        $lock->release();
+    }
+
+    public function testAStuckTicketSaysWhy(): void
+    {
+        $this->advance(TicketEvent::Started, TicketState::Stuck, 'It asked: which one?', reason: StuckReason::AgentAskedQuestion);
+        $this->client->request('GET', '/projects/1/tickets/289');
+        self::assertSelectorTextSame('.state', 'Stuck: agent asked question');
+        self::assertSelectorTextContains('.state + .text', 'which one?');
+    }
+
+    public function testAUsageLimitIsShown(): void
+    {
+        $this->advance(TicketEvent::Started, TicketState::Building);
+        $jobs = new JobStore($this->database, $this->clock);
+        $jobs->pause($jobs->start($this->ticket, 'build', 1, 'Do it.', 'codex', 'some-model', null), 1, $this->clock->now(), new \DateTimeImmutable('2027-01-01T03:00:00Z'));
+        $this->client->request('GET', '/projects/1/tickets/289');
+        self::assertSelectorTextContains('.job strong', 'Waiting for a usage limit until');
+        self::assertSelectorExists('.job time[datetime="2027-01-01T03:00:00+00:00"]');
+    }
+
+    public function testTheChatOpensWhileTheAgentIsStillWorking(): void
+    {
+        $this->advance(TicketEvent::Started, TicketState::Building);
+        $job = (new JobStore($this->database, $this->clock))->start($this->ticket, 'build', 1, 'Do it.', 'codex', 'some-model', null);
+        $title = \sprintf('#289 Fix %s (build, job %d)', self::BAD, $job);
+        file_put_contents($this->folder.'/t3', json_encode([
+            ['out' => [['threadId' => 'mcp:1', 'title' => $title]]],
+            ['out' => ['thread' => ['threadId' => 'mcp:1', 'title' => $title, 'status' => 'running', 'branch' => 'ticket/289', 'link' => 'https://t3.example/threads/1']]],
+            ['exit' => 1, 'err' => 'No running T3 Code server uses /x.'],
+        ]));
+
+        $this->client->request('GET', '/projects/1/tickets/289/jobs/'.$job.'/thread');
+        self::assertResponseRedirects('https://t3.example/threads/1');
+
+        $this->client->request('GET', '/projects/1/tickets/289/jobs/'.$job.'/thread');
+        self::assertResponseStatusCodeSame(502);
+        self::assertSelectorTextContains('main', 'No running T3 Code server');
+    }
+
+    public function testUnknownTicketsAndOtherHostNamesAreRefused(): void
+    {
+        $this->client->request('GET', '/projects/1/tickets/1');
+        self::assertResponseStatusCodeSame(404);
+
+        $this->client->request('GET', '/projects/1/tickets/289', server: ['HTTP_HOST' => 'evil.example']);
+        self::assertResponseStatusCodeSame(400);
+    }
+
+    private function advance(TicketEvent $event, TicketState $state, string $detail = '', ?int $pr = null, ?StuckReason $reason = null): void
+    {
+        $tickets = new TicketStore($this->database, $this->clock);
+        $tickets->advance($tickets->get($this->ticket), new TicketProgress($state, stuckReason: $reason, stuckIn: null === $reason ? null : TicketState::Building), new Happening($event, $detail, $pr));
+    }
+}

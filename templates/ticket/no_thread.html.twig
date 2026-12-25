@@ -1,0 +1,9 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Cannot open the chat{% endblock %}
+
+{% block body %}
+    <h1>Cannot open the chat</h1>
+    <p>{{ problem }}</p>
+    <p><a href="{{ path('ticket', {project: ticket.projectId, number: ticket.number}) }}">Back to #{{ ticket.number }}</a></p>
+{% endblock %}
