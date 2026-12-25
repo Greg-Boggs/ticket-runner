@@ -113,6 +113,20 @@ final class Database
         if (!is_dir($folder) && !@mkdir($folder, 0700, true) && !is_dir($folder)) {
             throw new \RuntimeException(\sprintf('Cannot create the data folder "%s".', $folder));
         }
+        // SQLite does not wait its turn when it switches to WAL, so two processes starting together need this lock.
+        $lock = fopen($folder.'/setup.lock', 'c');
+        if (false === $lock || !flock($lock, \LOCK_EX)) {
+            throw new \RuntimeException(\sprintf('Cannot write to the data folder "%s".', $folder));
+        }
+        try {
+            return $this->connect();
+        } finally {
+            fclose($lock);
+        }
+    }
+
+    private function connect(): \PDO
+    {
         $file = $this->file();
         if (!is_file($file)) {
             // SQLite gives its extra files the same permissions as this one.
