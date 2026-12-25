@@ -1,0 +1,14 @@
+<form class="decide" action="{{ path('ticket_decide', {project: project, number: number}) }}" method="post">
+    <div class="field">
+        <label for="note-{{ number }}">Note for the agent (optional)</label>
+        <textarea id="note-{{ number }}" name="note" rows="{{ rows }}" maxlength="10000" aria-describedby="note-help-{{ number }}"></textarea>
+        <p class="dim" id="note-help-{{ number }}">If the agent asked a question, answer it here. The note only goes along with “Try again”.</p>
+    </div>
+    {% if to_queue ?? false %}<input type="hidden" name="to_queue" value="1">{% endif %}
+    {# Each button names its ticket for screen readers, because a page can have several of these. #}
+    <div class="choices">
+        <button id="retry-{{ number }}" name="choice" value="retry">Try again<span class="unseen"> with #{{ number }}</span></button>
+        <button id="skip-{{ number }}" class="quiet" name="choice" value="skip">Skip this ticket<span class="unseen">, #{{ number }}</span></button>
+        <button id="done-{{ number }}" class="quiet" name="choice" value="done">I finished it myself, close the issue<span class="unseen"> #{{ number }}</span></button>
+    </div>
+</form>

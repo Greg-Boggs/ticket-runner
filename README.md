@@ -33,7 +33,7 @@ php bin/console ticket:run 1 <issue number> --merge   # once you have looked at 
 php bin/console queue:run 1                          # all the tickets you chose, stopping at each PR
 ```
 
-To add a project, choose its tickets and watch the work in your browser, run `php bin/console serve` in another terminal and open the address it prints. Only your own computer can open it.
+To add a project, choose its tickets, watch the queue and decide on stuck tickets in your browser, run `php bin/console serve` in another terminal and open the address it prints. Only your own computer can open it.
 
 ## License
 

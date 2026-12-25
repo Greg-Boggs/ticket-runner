@@ -1,0 +1,6 @@
+{# The part of a page that keeps itself up to date. It needs now.js. #}
+<p id="lost" class="notice" role="alert" hidden>Ticket Runner is not answering. This page may be out of date. It keeps trying.</p>
+<p id="said" class="unseen" role="status"></p>
+<div id="now" data-from="{{ from }}">
+    {{ include(template) }}
+</div>

@@ -1,0 +1,53 @@
+{% import _self as show %}
+{% macro tickets(epic, project, zone) %}
+    <ul class="rows queue">
+        {% for ticket in epic.tickets %}
+            <li>
+                <span class="tag {{ ticket.tag }}">{{ ticket.tag|capitalize }}</span>
+                <div class="what">
+                    <a id="ticket-{{ ticket.number }}" href="{{ path('ticket', {project: project.id, number: ticket.number}) }}">#{{ ticket.number }} {{ ticket.title }}</a>
+                    {% if ticket.limited %}
+                        <p>Waiting for a usage limit{% if ticket.limitResetsAt %} until <time datetime="{{ ticket.limitResetsAt|date('c', 'UTC') }}">{{ ticket.limitResetsAt|date('M j, H:i', zone) }}</time>{% endif %}</p>
+                    {% endif %}
+                    {% if ticket.about %}<p class="about">{{ ticket.about }}</p>{% endif %}
+                    {% if ticket.detail %}<p class="text dim">{{ ticket.detail }}</p>{% endif %}
+                </div>
+                {% if ticket.chat or ticket.prNumber %}
+                    <div class="open">
+                        {% if ticket.chat %}<a id="chat-{{ ticket.number }}" class="button quiet" href="{{ path('ticket_thread', {project: project.id, number: ticket.number, job: ticket.chat}) }}">Open chat<span class="unseen"> of #{{ ticket.number }}</span></a>{% endif %}
+                        {% if ticket.prNumber %}<a id="pr-{{ ticket.number }}" class="button quiet" href="https://github.com/{{ project.repository.name }}/pull/{{ ticket.prNumber }}">PR #{{ ticket.prNumber }}</a>{% endif %}
+                    </div>
+                {% endif %}
+                {% if ticket.tag == 'stuck' %}{{ include('ticket/_decide.html.twig', {project: project.id, number: ticket.number, rows: 2, to_queue: true}) }}{% endif %}
+            </li>
+        {% endfor %}
+    </ul>
+{% endmacro %}
+<div data-say="{{ queue.now }}">
+    {% if queue.undecided %}
+        <p class="notice">Three tickets in a row got stuck, so the queue is paused. Decide on #{{ queue.undecided|join(', #') }} first.</p>
+    {% elseif not queue.epics %}
+        <p>No tickets chosen yet, so there is nothing to work on.</p>
+    {% elseif queue.isFinished %}
+        <p class="state">Every ticket is done or skipped.</p>
+    {% elseif not queue.isRunning %}
+        <p class="notice">The queue is not running. To start it, run <code>queue:run {{ project.id }}</code>.</p>
+    {% endif %}
+    {% for epic in queue.epics %}
+        {% set title %}{% if epic.number %}Epic {{ loop.index }} of {{ queue.epics|filter(e => e.number)|length }}: {% endif %}{{ epic.title }}{% endset %}
+        {% set count = epic.done ~ ' of ' ~ epic.tickets|length ~ ' tickets done' %}
+        {% if epic.complete %}
+            <details class="epic" id="epic-{{ epic.number }}">
+                <summary><h2>{{ title }}</h2> <span class="dim">{{ count }}</span></summary>
+                {{ show.tickets(epic, project, zone) }}
+            </details>
+        {% else %}
+            <section class="epic">
+                <h2 id="epic-{{ epic.number }}">{{ title }}</h2>
+                <p class="dim">{{ count }}</p>
+                <progress max="{{ epic.tickets|length }}" value="{{ epic.done }}" aria-labelledby="epic-{{ epic.number }}"></progress>
+                {{ show.tickets(epic, project, zone) }}
+            </section>
+        {% endif %}
+    {% endfor %}
+</div>
