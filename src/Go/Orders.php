@@ -16,4 +16,7 @@ interface Orders
 
     /** The epic to finish if the runner is to stop at the end of one. Zero stands for the tickets without an epic. */
     public function epic(): ?int;
+
+    /** The id of the only ticket to work on, because you sent notes on its PR. Null if any ticket will do. */
+    public function ticket(): ?int;
 }

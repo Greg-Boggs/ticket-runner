@@ -16,6 +16,7 @@ final readonly class GoState
         public int $change,
         public bool $busy,
         public array $problems,
+        public ?int $ticket = null,
     ) {
     }
 }

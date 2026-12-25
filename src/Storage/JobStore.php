@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Storage;
 
+use App\Runner\AgentStep;
 use Psr\Clock\ClockInterface;
 
 /**
@@ -147,14 +148,14 @@ final readonly class JobStore
     }
 
     /**
-     * What the last builder of each ticket in a project said, with the job's id as "job".
+     * What the last agent that did a step said about each ticket in a project, with the job's id as "job".
      *
      * @return array<int, array<mixed>> by the ticket's id
      */
-    public function buildResults(int $projectId): array
+    public function results(int $projectId, AgentStep $step): array
     {
         $results = [];
-        foreach ($this->database->select("SELECT j.id, j.ticket_id, j.result FROM job j JOIN ticket t ON t.id = j.ticket_id WHERE t.project_id = :project AND j.step = 'build' AND j.result IS NOT NULL ORDER BY j.id", ['project' => $projectId]) as $row) {
+        foreach ($this->database->select('SELECT j.id, j.ticket_id, j.result FROM job j JOIN ticket t ON t.id = j.ticket_id WHERE t.project_id = :project AND j.step = :step AND j.result IS NOT NULL ORDER BY j.id', ['project' => $projectId, 'step' => $step->value]) as $row) {
             $results[(int) $row['ticket_id']] = ['job' => (int) $row['id']] + (array) json_decode((string) $row['result'], true);
         }
 

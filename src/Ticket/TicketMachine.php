@@ -51,7 +51,8 @@ final class TicketMachine
             },
             TicketState::ReadyForYou => match ($event) {
                 TicketEvent::YouApproved => $this->enter($now, TicketState::Merging),
-                TicketEvent::YouSentNotes => $this->enter($now, TicketState::FixingReview),
+                // More work, so it gets fresh attempts.
+                TicketEvent::YouSentNotes => $this->enter(new TicketProgress($now->state, $now->reviewed), TicketState::FixingReview),
                 TicketEvent::YouSkipped => $this->enter($now, TicketState::Skipped),
                 default => throw new InvalidTransition($now->state, $event),
             },

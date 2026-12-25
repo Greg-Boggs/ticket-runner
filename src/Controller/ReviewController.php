@@ -10,6 +10,7 @@ use App\Storage\GoStore;
 use App\Storage\ProjectStore;
 use App\View\ReviewView;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 
@@ -28,9 +29,9 @@ final class ReviewController extends AbstractController
     }
 
     #[Route('', name: '', methods: ['GET'])]
-    public function page(int $project): Response
+    public function page(int $project, Request $request): Response
     {
-        return $this->render('review/page.html.twig', $this->data($project));
+        return $this->render('review/page.html.twig', $this->data($project) + ['sent' => $request->query->getBoolean('sent'), 'moved' => $request->query->getBoolean('moved')]);
     }
 
     /**

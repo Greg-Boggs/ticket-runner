@@ -1,8 +1,8 @@
-<form class="go" data-part="go" action="{{ path('project_go', {project: project.id}) }}" method="post">
+<form class="go" id="go-form" data-part="go" action="{{ path('project_go', {project: project.id}) }}" method="post">
     {% set now = bar.choice(bar.stopAt) %}
     <input type="hidden" name="token" value="{{ bar.token }}">
     <div class="choices">
-        <button id="go" name="action" value="{{ bar.isGoing ? 'pause' : 'go' }}"{{ bar.isOn ? '' : ' disabled' }}>{{ now.button }}</button>
+        <button id="go" name="action" value="{{ bar.isGoing ? 'pause' : 'go' }}" data-action="{{ bar.isGoing ? 'pause' : 'go' }}" data-button="{{ now.button }}"{{ bar.isOn ? '' : ' data-off disabled' }}>{{ now.button }}</button>
         {% if bar.isOn %}
             <div class="until">
                 <label for="until">until</label>
@@ -15,5 +15,5 @@
             {% if bar.isGoing %}<button id="change" class="quiet" name="action" value="change">Change where it stops</button>{% endif %}
         {% endif %}
     </div>
-    <p id="says">{{ now.sentence }}</p>
+    <p id="says" data-says="{{ now.sentence }}">{{ now.sentence }}</p>
 </form>

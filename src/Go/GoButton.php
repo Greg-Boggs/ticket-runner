@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Go;
 
+use App\Project\Notes;
 use App\Runner\AgentStep;
 use App\Runner\Happening;
 use App\Runner\StuckInARow;
 use App\Storage\Database;
 use App\Storage\GoStore;
+use App\Storage\NoteStore;
 use App\Storage\ProjectStore;
+use App\Storage\ReviewStore;
 use App\Storage\StepSettingStore;
 use App\Storage\TicketStore;
 use App\Ticket\TicketEvent;
@@ -29,6 +32,8 @@ final readonly class GoButton
         private TicketStore $tickets,
         private TicketMachine $machine,
         private StepSettingStore $settings,
+        private ReviewStore $reviews,
+        private NoteStore $notes,
     ) {
     }
 
@@ -36,7 +41,8 @@ final readonly class GoButton
     {
         $state = $this->store->get($projectId);
         $rows = $this->projects->tickets($projectId);
-        $epic = self::currentEpic($rows);
+        $notes = $this->notes->all($projectId);
+        $epic = self::epicWith($notes, $rows);
         // While it works, a page that is a moment behind may still pause it. The rest has to match exactly.
         $token = $state->going ? 'going' : $this->store->version($projectId);
         if ($state->going) {
@@ -50,7 +56,7 @@ final readonly class GoButton
         $off = match (true) {
             [] === $rows => ['Choose tickets first', 'Nothing can start until you have chosen tickets.'],
             $undecided > 0 => [1 === $undecided ? 'Decide on 1 ticket first' : \sprintf('Decide on %d tickets first', $undecided), 'Three tickets in a row got stuck, so everything stopped. Choose what to do with each one below.'],
-            null === $epic => ['All done', 'Every ticket is done or skipped.'],
+            null === $epic && [] === $notes => ['All done', 'Every ticket is done or skipped.'],
             default => $this->withoutAgents($projectId),
         };
         if (null !== $off) {
@@ -61,7 +67,10 @@ final readonly class GoButton
             $state,
             $token,
             true,
-            static fn (StopAt $stopAt): string => self::button($rows, $epic, $stopAt),
+            static fn (StopAt $stopAt): string => match (true) {
+                [] !== $notes => 1 === \count($notes) ? 'Make the ticket from your notes' : \sprintf('Make %d tickets from your notes', \count($notes)),
+                default => self::button($rows, (int) $epic, $stopAt),
+            },
             static fn (StopAt $stopAt): string => self::stops($stopAt, self::name($rows, $epic)),
         );
     }
@@ -90,7 +99,7 @@ final readonly class GoButton
     {
         return $this->database->transaction(function () use ($projectId, $token, $stopAt, $action): bool {
             $bar = $this->bar($projectId);
-            if ($bar->token !== $token || !$bar->isOn || $bar->isGoing !== (GoAction::Go !== $action)) {
+            if (GoAction::Back === $action || $bar->token !== $token || !$bar->isOn || $bar->isGoing !== (GoAction::Go !== $action)) {
                 return false;
             }
             if (GoAction::Pause === $action) {
@@ -106,10 +115,53 @@ final readonly class GoButton
                 $step = $this->machine->next($ticket->progress, TicketEvent::YouApproved, new TicketRules(stopAtEachPr: true));
                 $this->tickets->advance($ticket, $step->progress, new Happening(TicketEvent::YouApproved));
             }
-            $this->store->go($projectId, $stopAt, self::currentEpic($rows));
+            $this->store->go($projectId, $stopAt, self::epicWith($this->notes->all($projectId), $rows));
 
             return true;
         });
+    }
+
+    /**
+     * Sends your notes on what is under review. For a PR they go to the agent that built it. For the rest they become tickets.
+     * If things have moved on since the page was made, it does nothing.
+     */
+    public function sendBack(int $projectId, string $token, string $notes): bool
+    {
+        return $this->database->transaction(function () use ($projectId, $token, $notes): bool {
+            $notes = mb_substr(trim($notes), 0, Notes::MAX_LENGTH);
+            $stop = $this->reviews->find($projectId);
+            if ('' === $notes || null === $stop || !$stop->isNow($this->store->get($projectId)) || $token !== $this->store->version($projectId)) {
+                return false;
+            }
+            if (null !== $stop->ticketId) {
+                $ticket = $this->tickets->get($stop->ticketId);
+                if (TicketState::ReadyForYou !== $ticket->progress->state) {
+                    return false;
+                }
+                $step = $this->machine->next($ticket->progress, TicketEvent::YouSentNotes, new TicketRules(stopAtEachPr: true));
+                $this->tickets->advance($ticket, $step->progress, new Happening(TicketEvent::YouSentNotes, $notes));
+                $this->store->go($projectId, StopAt::Pr, null, $ticket->id);
+
+                return true;
+            }
+            foreach (Notes::tickets($notes) as $new) {
+                $this->notes->add($projectId, $stop->epic ?? 0, $new['title'], \sprintf("%s\n\nThis came out of the review at commit %s.", $new['body'], $stop->commit));
+            }
+            $this->store->go($projectId, $stop->kind, $stop->epic);
+
+            return true;
+        });
+    }
+
+    /**
+     * The epic to work on next. New tickets from your notes come before anything else.
+     *
+     * @param list<array<string, scalar|null>> $notes
+     * @param list<array<string, scalar|null>> $rows
+     */
+    private static function epicWith(array $notes, array $rows): ?int
+    {
+        return [] === $notes ? self::currentEpic($rows) : (int) $notes[0]['epic_number'];
     }
 
     /**

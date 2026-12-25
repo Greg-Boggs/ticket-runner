@@ -18,7 +18,7 @@ final readonly class GoStore
 
     public function get(int $projectId): GoState
     {
-        $row = $this->database->select('SELECT going, stop_at, stop_epic, go_change, busy, stop_problems FROM project WHERE id = :id', ['id' => $projectId])[0]
+        $row = $this->database->select('SELECT going, stop_at, stop_epic, stop_ticket, go_change, busy, stop_problems FROM project WHERE id = :id', ['id' => $projectId])[0]
             ?? throw new \OutOfBoundsException(\sprintf('There is no project %d.', $projectId));
 
         return new GoState(
@@ -28,14 +28,18 @@ final readonly class GoStore
             (int) $row['go_change'],
             1 === $row['busy'],
             array_values(array_filter((array) json_decode((string) $row['stop_problems'], true), is_string(...))),
+            null === $row['stop_ticket'] ? null : (int) $row['stop_ticket'],
         );
     }
 
-    public function go(int $projectId, StopAt $stopAt, ?int $epic): void
+    /**
+     * @param int|null $ticket the only one to work on
+     */
+    public function go(int $projectId, StopAt $stopAt, ?int $epic, ?int $ticket = null): void
     {
         $this->database->run(
-            "UPDATE project SET going = 1, stop_at = :stop, stop_epic = :epic, go_change = go_change + 1, stop_problems = '[]' WHERE id = :id",
-            ['id' => $projectId, 'stop' => $stopAt->value, 'epic' => $epic],
+            "UPDATE project SET going = 1, stop_at = :stop, stop_epic = :epic, stop_ticket = :ticket, go_change = go_change + 1, stop_problems = '[]' WHERE id = :id",
+            ['id' => $projectId, 'stop' => $stopAt->value, 'epic' => $epic, 'ticket' => $ticket],
         );
     }
 

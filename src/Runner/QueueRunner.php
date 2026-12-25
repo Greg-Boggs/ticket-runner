@@ -10,6 +10,7 @@ use App\GitHub\GitHubException;
 use App\Go\Orders;
 use App\Go\StopAt;
 use App\Storage\GoStore;
+use App\Storage\NoteStore;
 use App\Storage\ProjectStore;
 use App\Storage\ReviewStore;
 use App\Storage\TicketStore;
@@ -34,6 +35,8 @@ final readonly class QueueRunner
         private GitHub $gitHub,
         private GoStore $go,
         private ReviewStore $reviews,
+        private NoteStore $notes,
+        private NewTickets $newTickets,
         private Git $git,
         private ClockInterface $clock,
     ) {
@@ -47,8 +50,11 @@ final readonly class QueueRunner
         while (true) {
             if (!$orders->mayGoOn()) {
                 // The step that you let finish may have been the last one.
-                return $this->end($projectId, $orders, $this->reached($this->projects->tickets($projectId), $orders) ?? new QueueEnd(QueueEndReason::Paused));
+                $reached = [] === $this->notes->all($projectId) ? $this->reached($this->projects->tickets($projectId), $orders) : null;
+
+                return $this->end($projectId, $orders, $reached ?? new QueueEnd(QueueEndReason::Paused));
             }
+            $this->newTickets->make($projectId);
             try {
                 $this->stuck->label($projectId);
             } catch (GitHubException) {
@@ -102,6 +108,10 @@ final readonly class QueueRunner
             if (TicketState::ReadyForYou->value === $row['state']) {
                 return (int) $row['id'];
             }
+        }
+        if (null !== $orders->ticket()) {
+            // Your notes were about this one PR, so nothing else starts, even if it got stuck.
+            return new QueueEnd(QueueEndReason::Blocked, problems: self::stuck($rows, [$this->tickets->get($orders->ticket())->number]));
         }
         $epic = StopAt::Epic === $orders->stopAt() ? $orders->epic() : null;
         if (null !== $epic) {

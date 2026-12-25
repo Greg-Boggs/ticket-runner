@@ -36,6 +36,17 @@ final readonly class FixReviewStep
         ],
     ];
 
+    /** For when there is only a note from you, and no finding to answer. */
+    private const array NOTE_RESULT = [
+        'type' => 'object',
+        'additionalProperties' => false,
+        'required' => ['summary', 'try'],
+        'properties' => [
+            'summary' => ['type' => 'string', 'description' => 'What you did with the note, in a few sentences. If you did not do all of it, say what is left and why.'],
+            'try' => ['type' => 'string', 'description' => 'How the owner can try the change on their own computer: the commands to run or the pages to open, and what they should see. Empty if there is nothing to see.'],
+        ],
+    ];
+
     public function __construct(
         private GitHub $gitHub,
         private PullRequests $pullRequests,
@@ -54,19 +65,20 @@ final readonly class FixReviewStep
         $findings = $this->findings->forTicket($ticket->id);
         $unanswered = array_filter($findings, static fn (Finding $finding): bool => null === $finding->fixed);
         if ([] !== $unanswered || null !== $ticket->note) {
-            $work = $this->agents->resume($ticket, AgentStep::FixReview, self::RESULT)
+            $format = [] === $unanswered ? self::NOTE_RESULT : self::RESULT;
+            $work = $this->agents->resume($ticket, AgentStep::FixReview, $format)
                 ?? $this->agents->carryOn($ticket, AgentStep::FixReview, $pr->commit, [] === $unanswered ? self::onlyNote($pr->number) : $this->prompts->write($ticket, AgentStep::FixReview, [
                     Placeholder::Pr->value => '#'.$pr->number,
                     Placeholder::Commit->value => $pr->commit,
                     Placeholder::Findings->value => PromptWriter::findings($findings),
-                ]), self::RESULT);
+                ]), $format);
             $outcome = $work->outcome;
             $problem = AgentWork::problem($outcome);
             if (null !== $problem) {
                 return $problem;
             }
             if ([] === $unanswered) {
-                return new Happening(TicketEvent::FindingsAnswered, 'The agent read your note.');
+                return new Happening(TicketEvent::FindingsAnswered, \is_string($outcome->result['summary'] ?? null) ? $outcome->result['summary'] : 'The agent read your note.');
             }
             $findings = self::answer($findings, $outcome->result);
             $claimed = array_filter($findings, static fn (Finding $finding): bool => true === $finding->fixed);
@@ -124,6 +136,6 @@ final readonly class FixReviewStep
 
     private static function onlyNote(int $pr): string
     {
-        return "Do what the note below asks for PR #{$pr}, run the tests, and push to the same branch. Do not open another PR. There are no review findings, so return an empty list of answers.";
+        return "Do what the note below asks for PR #{$pr}, run the tests, and push to the same branch. Do not open another PR.";
     }
 }

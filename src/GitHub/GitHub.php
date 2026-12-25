@@ -343,6 +343,34 @@ final readonly class GitHub
         }
     }
 
+    /**
+     * Creates an issue, once. The mark goes into its text, so that a second call finds the first issue.
+     *
+     * @return int its number
+     */
+    public function createIssue(Repository $repository, string $title, string $text, string $mark, ?int $parent): int
+    {
+        $mark = \sprintf('<!-- ticket-runner: %s -->', $mark);
+        foreach (self::rows($this->json($repository, ['issue', 'list', '--repo', $repository->name, '--state', 'all', '--limit', '100', '--json', 'number,body'])) as $issue) {
+            if (str_contains(\is_string($issue['body'] ?? null) ? $issue['body'] : '', $mark)) {
+                $number = self::int($issue, 'number');
+                // gh adds the parent after it has made the issue, so that part may be missing.
+                if (null !== $parent && $parent !== $this->issue($repository, $number)->parent) {
+                    $this->output($repository, ['issue', 'edit', (string) $number, '--repo', $repository->name, '--parent', (string) $parent]);
+                }
+
+                return $number;
+            }
+        }
+        $address = $this->output(
+            $repository,
+            ['issue', 'create', '--repo', $repository->name, '--title', $title, '--body-file', '-', ...(null === $parent ? [] : ['--parent', (string) $parent])],
+            $text."\n\n".$mark,
+        );
+
+        return 1 === preg_match('~/issues/(\d+)\s*$~', $address, $number) ? (int) $number[1] : throw new GitHubException('GitHub did not say which issue it made.');
+    }
+
     public function closeIssue(Repository $repository, int $number): void
     {
         $this->output($repository, ['issue', 'close', (string) $number, '--repo', $repository->name]);

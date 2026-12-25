@@ -12,7 +12,9 @@ use App\Runner\StepSetting;
 use App\Storage\Database;
 use App\Storage\DataFolder;
 use App\Storage\GoStore;
+use App\Storage\NoteStore;
 use App\Storage\ProjectStore;
+use App\Storage\ReviewStore;
 use App\Storage\StepSettingStore;
 use App\Storage\TicketStore;
 use App\T3\AgentChoice;
@@ -37,7 +39,7 @@ final class GoButtonTest extends TestCase
         $this->database = new Database(new DataFolder($this->folder), __DIR__.'/../../migrations');
         $this->projects = new ProjectStore($this->database, new MockClock());
         $this->store = new GoStore($this->database);
-        $this->button = new GoButton($this->database, $this->store, $this->projects, new TicketStore($this->database, new MockClock()), new TicketMachine(), $this->settings = new StepSettingStore($this->database));
+        $this->button = new GoButton($this->database, $this->store, $this->projects, new TicketStore($this->database, new MockClock()), new TicketMachine(), $this->settings = new StepSettingStore($this->database), new ReviewStore($this->database, new MockClock()), new NoteStore($this->database));
         $this->projects->add('Shop', 'example/shop', '/shop', 'someone');
         $this->settings->save(1, AgentStep::Build, new StepSetting(new AgentChoice('codex', 'builder')));
         $this->settings->save(1, AgentStep::Review, new StepSetting(new AgentChoice('claudeAgent', 'reviewer')));
@@ -143,6 +145,60 @@ final class GoButtonTest extends TestCase
         $this->store->stopped(1, $seen, ['Old news.']);
         self::assertTrue($this->store->get(1)->going);
         self::assertSame([], $this->store->get(1)->problems);
+    }
+
+    public function testNotesOnAPullRequestGoBackToItsTicket(): void
+    {
+        $this->tickets('10/1/ready_for_you 10/2/waiting');
+        $reviews = new ReviewStore($this->database, new MockClock());
+        self::assertFalse($this->button->sendBack(1, $this->button->bar(1)->token, 'Use blue.'), 'Nothing is under review.');
+        $id = (int) $this->projects->findTicket(1, 1);
+        $reviews->save(1, StopAt::Pr, str_repeat('a', 40), ticketId: $id);
+        $token = $this->button->bar(1)->token;
+        self::assertFalse($this->button->sendBack(1, $token, "  \n"));
+        self::assertFalse($this->button->sendBack(1, 'old', 'Use blue.'));
+        self::assertFalse($this->button->press(1, $token, StopAt::Pr, GoAction::Back));
+
+        self::assertTrue($this->button->sendBack(1, $token, ' Use blue. '));
+        self::assertFalse($this->button->sendBack(1, $token, 'Use blue.'), 'A second click does nothing.');
+
+        self::assertSame('fixing_review waiting', $this->states());
+        self::assertSame('Use blue.', new TicketStore($this->database, new MockClock())->get($id)->note);
+        self::assertSame([true, StopAt::Pr, $id], [$this->store->get(1)->going, $this->store->get(1)->stopAt, $this->store->get(1)->ticket]);
+
+        $this->button->press(1, $this->button->bar(1)->token, StopAt::Epic, GoAction::Change);
+        self::assertNull($this->store->get(1)->ticket);
+    }
+
+    public function testNotesOnAnEpicBecomeTicketsBeforeTheNextEpicStarts(): void
+    {
+        $this->tickets('10/1/done 20/2/waiting');
+        new ReviewStore($this->database, new MockClock())->save(1, StopAt::Epic, str_repeat('a', 40), epic: 10);
+        self::assertTrue($this->button->sendBack(1, $this->button->bar(1)->token, "On the cart page:\n- Use blue.\n- Use a bigger font.\n  Only on phones."));
+
+        $notes = new NoteStore($this->database)->all(1);
+        self::assertSame(['Use blue.', 'Use a bigger font.'], array_column($notes, 'title'));
+        self::assertSame([10, 10], array_column($notes, 'epic_number'));
+        self::assertSame("On the cart page:\n\nUse a bigger font.\n  Only on phones.\n\nThis came out of the review at commit ".str_repeat('a', 40).'.', $notes[1]['body']);
+        self::assertSame([true, StopAt::Epic, 10], [$this->store->get(1)->going, $this->store->get(1)->stopAt, $this->store->get(1)->epic]);
+
+        // If it stops before they are made, Go makes them.
+        $this->store->pause(1);
+        $bar = $this->button->bar(1);
+        self::assertSame('Make 2 tickets from your notes', $bar->choice(StopAt::Epic)->button);
+        self::assertStringContainsString('every PR in epic 1 is merged', $bar->choice(StopAt::Epic)->sentence);
+        self::assertTrue($this->button->press(1, $bar->token, StopAt::Epic, GoAction::Go));
+        self::assertSame(10, $this->store->get(1)->epic);
+    }
+
+    public function testNotesOnAFinishedProject(): void
+    {
+        $this->tickets('10/1/done');
+        new ReviewStore($this->database, new MockClock())->save(1, StopAt::Project, str_repeat('a', 40));
+        self::assertTrue($this->button->sendBack(1, $this->button->bar(1)->token, 'Use blue.'));
+        $this->store->pause(1);
+        self::assertTrue($this->button->bar(1)->isOn);
+        self::assertSame('Make the ticket from your notes', $this->button->bar(1)->choice(StopAt::Project)->button);
     }
 
     private function tickets(string $tickets): void
