@@ -14,9 +14,25 @@
     {% else %}
         <p>Are the epics and tickets on GitHub already? Then you need no plan. <a href="{{ path('project_choose', {project: project.id}) }}">Choose tickets</a></p>
     {% endif %}
+    {% if files %}
+        <form action="{{ path('project_plan', {project: project.id}) }}" id="repository-file">
+            <div class="field">
+                <label for="file">Choose a file from the repository</label>
+                <select id="file" name="file" required aria-describedby="{{ file_problem ? 'file-problem ' }}file-help"{% if file_problem %} aria-invalid="true" autofocus{% endif %}>
+                    <option value="">Choose a file</option>
+                    {% for path in files %}<option value="{{ path }}"{{ path == file ? ' selected' }}>{{ path }}</option>{% endfor %}
+                </select>
+                <p class="problem" id="file-problem"{{ file_problem ? '' : ' hidden' }}>{{ file_problem }}</p>
+                <p class="dim" id="file-help">Text files in {{ project.folder }}, as they are on this computer now. The text goes into the box below, where you can change it.</p>
+            </div>
+            <button type="submit" class="quiet" data-busy="Reading…">Use this file</button>
+        </form>
+    {% elseif file_problem %}
+        <p class="problem">{{ file_problem }}</p>
+    {% endif %}
     <form action="{{ path('project_plan', {project: project.id}) }}" method="post">
         <div class="field" hidden>
-            <label for="plan-file">Pick a file</label>
+            <label for="plan-file">{{ files ? 'Or pick' : 'Pick' }} a file from this computer</label>
             <input type="file" id="plan-file" accept=".md,.markdown,.txt,text/plain,text/markdown" aria-describedby="plan-file-help">
             <p class="dim" id="plan-file-help">Markdown or plain text. It goes into the box below, where you can change it.</p>
         </div>
@@ -26,7 +42,7 @@
             <textarea class="prompt" id="plan" name="plan" rows="16" maxlength="{{ max }}" required{% if problem %} aria-invalid="true" aria-describedby="plan-problem" autofocus{% endif %}>
 {{ plan }}</textarea>
             {% if problem %}<p class="problem" id="plan-problem">{{ problem }}</p>{% endif %}
-            <p id="plan-said" role="status"></p>
+            <p id="plan-said" role="status">{% if loaded %}This is the text of {{ file }}. You can change it here. Nothing is saved yet.{% endif %}</p>
             <button type="button" class="quiet" id="plan-undo" hidden>Put my earlier text back</button>
         </div>
         <button type="submit" data-busy="Saving…">Save plan</button>

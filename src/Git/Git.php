@@ -33,6 +33,23 @@ final readonly class Git
     }
 
     /**
+     * The files in the folder with one of these endings, also new ones, but not those that Git ignores. A deleted file can
+     * still be in the list.
+     *
+     * @param list<string> $endings
+     *
+     * @return list<string> paths from the folder
+     */
+    public function files(string $folder, array $endings): array
+    {
+        $patterns = array_map(static fn (string $ending): string => ':(icase)*.'.$ending, $endings);
+        $files = explode("\0", $this->run($folder, ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', ...$patterns]));
+
+        // During a merge, Git lists a file with a conflict more than once.
+        return array_values(array_unique(array_filter($files, static fn (string $file): bool => '' !== $file)));
+    }
+
+    /**
      * The address that the folder pushes to.
      */
     public function origin(string $folder): string
