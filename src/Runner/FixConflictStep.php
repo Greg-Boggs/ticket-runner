@@ -34,20 +34,23 @@ final readonly class FixConflictStep
         if (null === $pr) {
             return new Happening(TicketEvent::PrMissing, 'The PR is no longer open.');
         }
-        if ($pr->commit !== $ticket->testedCommit) {
-            // Something was pushed since the conflict, so test that first.
-            return new Happening(TicketEvent::FixPushed, $pr->commit);
+        $work = $this->agents->resume($ticket, AgentStep::FixConflict, self::RESULT);
+        if (null === $work) {
+            if ($pr->commit !== $ticket->testedCommit) {
+                // Something was pushed since the conflict, so test that first.
+                return new Happening(TicketEvent::FixPushed, $pr->commit);
+            }
+            $prompt = self::prompt($pr->number, $this->gitHub->defaultBranch($ticket->repository));
+            $work = $this->agents->carryOn($ticket, AgentStep::FixConflict, $pr->commit, $prompt, self::RESULT);
         }
-
-        $prompt = self::prompt($pr->number, $this->gitHub->defaultBranch($ticket->repository));
-        $outcome = $this->agents->carryOn($ticket, AgentStep::FixConflict, $ticket->progress->conflictFixes, $pr->commit, $prompt, self::RESULT);
+        $outcome = $work->outcome;
         $problem = AgentWork::problem($outcome);
         if (null !== $problem) {
             return $problem;
         }
         $reason = \is_string($outcome->result['reason'] ?? null) ? $outcome->result['reason'] : '';
 
-        return $this->pullRequests->hasMovedFrom($ticket, $pr->commit)
+        return $this->pullRequests->hasMovedFrom($ticket, $work->commit)
             ? new Happening(TicketEvent::FixPushed, $reason)
             : new Happening(TicketEvent::FixHadNoCommit, 'The agent finished without pushing a commit. '.$reason);
     }

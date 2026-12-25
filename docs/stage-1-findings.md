@@ -118,6 +118,8 @@ For some seconds after a push, GitHub's API can still name the old commit as the
 
 An agent's worktree does not follow the branch. After someone else pushed, the building agent turned down a correct finding, because the bug was not in its own older copy. Every message to that thread now names the commit to work from.
 
+If the app is killed while it waits, its `t3` command lives on until the agent is done. That command must not inherit the app's lock file, or the app cannot start again until then.
+
 `gh` already covers the GitHub side: `issue create --parent --blocked-by`, `issue view --json subIssues,blockedBy`, and `pr merge --match-head-commit`. The first and last have been used for real, and the parent and blocker fields were read back correctly.
 
 ## Still to prove

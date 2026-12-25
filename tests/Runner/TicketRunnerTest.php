@@ -35,6 +35,7 @@ use App\T3\T3;
 use App\Ticket\StuckReason;
 use App\Ticket\TicketMachine;
 use App\Ticket\TicketState;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
@@ -164,7 +165,7 @@ final class TicketRunnerTest extends TestCase
             ...[['out' => "2027-01-01T00:00:00.123Z It broke here.\n2027-01-01T00:00:01.123Z ##[error]exit 1\n2027-01-01T00:00:02.123Z Cleaning up"]],
             ...[self::prs(self::pr())], ...self::checks('success'),
         );
-        $this->t3(['out' => ['ok' => true]], $this->pushes(self::built(['outcome' => 'fixed', 'reason' => 'A typo.'])));
+        $this->t3(['out' => ['ok' => true]], self::thread('mcp:1', 'ticket/289', '/w'), $this->pushes(self::built(['outcome' => 'fixed', 'reason' => 'A typo.'])));
         $before = $this->head();
 
         $states = [];
@@ -174,7 +175,7 @@ final class TicketRunnerTest extends TestCase
         self::assertNotSame($before, $this->head());
         self::assertSame($this->head(), $ticket->testedCommit);
         self::assertSame(1, $ticket->progress->testFixes);
-        [$configure, $send] = $this->calls('t3');
+        [$configure, , $send] = $this->calls('t3');
         self::assertSame(['thread', 'configure', 'mcp:1', '--provider', 'claudeAgent', '--model', 'fixer', '--json'], $configure['arguments']);
         self::assertIsArray($send['arguments']);
         self::assertSame(['thread', 'send', 'mcp:1'], \array_slice($send['arguments'], 0, 3));
@@ -193,7 +194,7 @@ final class TicketRunnerTest extends TestCase
             $replies[] = ['out' => 'log'];
         }
         $this->gh(...$replies, ...[self::prs(self::pr())], ...self::checks('failure'));
-        $fix = [['out' => ['ok' => true]], $this->pushes(self::built(['outcome' => 'fixed', 'reason' => 'Now it works.']))];
+        $fix = [['out' => ['ok' => true]], self::thread('mcp:1', 'ticket/289', '/w'), $this->pushes(self::built(['outcome' => 'fixed', 'reason' => 'Now it works.']))];
         $this->t3(...$fix, ...$fix, ...$fix);
 
         $ticket = $this->work();
@@ -208,7 +209,7 @@ final class TicketRunnerTest extends TestCase
         $this->testing();
         $same = self::prs(self::pr());
         $this->gh($same, ...self::checks('failure'), ...[$same], ...self::checks('failure'), ...[['out' => 'log']]);
-        $this->t3(['out' => ['ok' => true]], self::built(['outcome' => 'not_caused_by_this_pr', 'reason' => 'The registry is down.']));
+        $this->t3(['out' => ['ok' => true]], self::thread('mcp:1', 'ticket/289', '/w'), self::built(['outcome' => 'not_caused_by_this_pr', 'reason' => 'The registry is down.']));
 
         self::assertSame(StuckReason::FailureNotOurs, $this->work()->progress->stuckReason);
         self::assertSame('The registry is down.', $this->lastDetail());
@@ -220,7 +221,7 @@ final class TicketRunnerTest extends TestCase
         $this->database->run('UPDATE ticket SET test_fixes = 2');
         $same = self::prs(self::pr());
         $this->gh($same, ...self::checks('failure'), ...[$same], ...self::checks('failure'), ...[['out' => 'log']]);
-        $this->t3(['out' => ['ok' => true]], self::built(['outcome' => 'fixed', 'reason' => 'Done.']));
+        $this->t3(['out' => ['ok' => true]], self::thread('mcp:1', 'ticket/289', '/w'), self::built(['outcome' => 'fixed', 'reason' => 'Done.']));
 
         self::assertSame(StuckReason::TestsKeepFailing, $this->work()->progress->stuckReason);
         self::assertStringContainsString('without pushing a commit', $this->lastDetail());
@@ -240,7 +241,7 @@ final class TicketRunnerTest extends TestCase
                 ['severity' => 'low', 'file' => 'src/Pay.php:9', 'problem' => 'Never retries.'],
                 ['severity' => 'low', 'file' => 'README.md', 'problem' => 'Out of date.'],
             ]], 'mcp:2'),
-            ['out' => ['ok' => true]],
+            ['out' => ['ok' => true]], self::thread('mcp:1', 'ticket/289', '/w'),
             $this->pushes(self::built(['answers' => [['finding' => 1, 'fixed' => true, 'reason' => 'Added a key.'], ['finding' => 2, 'fixed' => false, 'reason' => 'It does, on line 12.']]])),
         );
 
@@ -257,7 +258,7 @@ final class TicketRunnerTest extends TestCase
             new Finding(3, 'low', 'README.md', 'Out of date.', false, 'The agent did not answer this finding.'),
         ], (new FindingStore($this->database))->forTicket($this->ticket));
 
-        [$review, , $fix] = $this->calls('t3');
+        [$review, , , $fix] = $this->calls('t3');
         self::assertIsArray($review['arguments']);
         $arguments = implode(' ', array_filter($review['arguments'], is_string(...)));
         self::assertStringContainsString(' start ', $arguments);
@@ -289,7 +290,7 @@ final class TicketRunnerTest extends TestCase
     {
         $this->reviewing();
         $jobs = new JobStore($this->database, $this->clock);
-        $jobs->finish($jobs->start($this->ticket, 'review', 1, 'Review it.', 'a', 'b', null), 'completed', ['findings' => []]);
+        $jobs->finish($jobs->start($this->ticket, 'review', 1, 'Review it.', 'a', 'b', null, $this->head()), 'completed', ['findings' => []]);
         $this->gh(self::prs(self::pr()), ['out' => [[['body' => 'x <!-- ticket-runner: review of #289 -->']]]]);
 
         // The fake t3 fails on any call, so this proves that no second review starts.
@@ -322,7 +323,7 @@ final class TicketRunnerTest extends TestCase
         $this->database->run("UPDATE ticket SET state = 'fixing_review', reviewed = 1");
         (new FindingStore($this->database))->save($this->ticket, [new Finding(1, 'high', 'a', 'b')]);
         $this->gh(self::prs(self::pr()));
-        $this->t3(['out' => ['ok' => true]], self::built(['answers' => [['finding' => 1, 'fixed' => true, 'reason' => 'Done.']]]));
+        $this->t3(['out' => ['ok' => true]], self::thread('mcp:1', 'ticket/289', '/w'), self::built(['answers' => [['finding' => 1, 'fixed' => true, 'reason' => 'Done.']]]));
 
         self::assertSame(StuckReason::AgentFailed, $this->work(until: null)->progress->stuckReason);
         self::assertStringContainsString('pushed nothing', $this->lastDetail());
@@ -335,7 +336,7 @@ final class TicketRunnerTest extends TestCase
         $this->database->run("UPDATE ticket SET state = 'fixing_review', reviewed = 1");
         (new FindingStore($this->database))->save($this->ticket, [new Finding(1, 'low', 'a', 'b')]);
         $this->gh(self::prs(self::pr()), ['out' => [[]]], [], self::prs(self::pr()), ...self::checks('success'));
-        $this->t3(['out' => ['ok' => true]], self::built(['answers' => [['finding' => 1, 'fixed' => false, 'reason' => 'It is right as it is.']]]));
+        $this->t3(['out' => ['ok' => true]], self::thread('mcp:1', 'ticket/289', '/w'), self::built(['answers' => [['finding' => 1, 'fixed' => false, 'reason' => 'It is right as it is.']]]));
 
         self::assertSame(TicketState::ReadyForYou, $this->work(until: null)->progress->state);
     }
@@ -413,14 +414,14 @@ final class TicketRunnerTest extends TestCase
             ...[self::prs(self::pr()), self::defaultBranch(), self::prs(self::pr())],
             ...self::checks('success'),
         );
-        $this->t3(['out' => ['ok' => true]], $this->pushes(self::built(['reason' => 'Kept both.'])));
+        $this->t3(['out' => ['ok' => true]], self::thread('mcp:1', 'ticket/289', '/w'), $this->pushes(self::built(['reason' => 'Kept both.'])));
 
         $states = [];
         $ticket = $this->work($states);
 
         self::assertSame(['fixing_conflict', 'testing', 'ready_for_you'], $states);
         self::assertSame($this->head(), $ticket->testedCommit);
-        $send = $this->calls('t3')[1];
+        $send = $this->calls('t3')[2];
         self::assertIsString($send['input']);
         self::assertStringContainsString('merge origin/main into the branch', $send['input']);
     }
@@ -430,7 +431,7 @@ final class TicketRunnerTest extends TestCase
         $this->merging();
         $ask = [self::prs(self::pr()), self::defaultBranch()];
         $this->gh(...$this->conflict(), ...$ask, ...$ask);
-        $nothing = [['out' => ['ok' => true]], self::built(['reason' => 'I cannot tell which is right.'])];
+        $nothing = [['out' => ['ok' => true]], self::thread('mcp:1', 'ticket/289', '/w'), self::built(['reason' => 'I cannot tell which is right.'])];
         $this->t3(...$nothing, ...$nothing);
 
         self::assertSame(StuckReason::ConflictKeepsReturning, $this->work()->progress->stuckReason);
@@ -483,6 +484,62 @@ final class TicketRunnerTest extends TestCase
             self::assertStringContainsString('Start T3 Code', $e->getMessage());
         }
         self::assertSame([['state' => 'building']], $this->database->select('SELECT state FROM ticket'));
+    }
+
+    /**
+     * @return iterable<string, array{list<array<string, mixed>>, ?TicketState, ?StuckReason, int}>
+     */
+    public static function threadsFoundAfterARestart(): iterable
+    {
+        $thread = static fn (string $status, int $questions = 0): array => ['out' => ['thread' => [
+            'threadId' => 'mcp:1', 'title' => '', 'status' => $status, 'branch' => 'ticket/289', 'runCount' => 2, 'pendingRequestCount' => $questions,
+        ]]];
+        $away = ['exit' => 1, 'err' => 'No running T3 Code server uses /x.'];
+        $result = self::built(['pr' => 351, 'summary' => '', 'undone' => '']);
+
+        yield 'still working, then done' => [[$thread('running'), $thread('running'), $thread('completed'), $result], TicketState::Testing, null, 20];
+        yield 'interrupted, then resumed by T3' => [[$thread('interrupted'), $away, $thread('running'), $thread('completed'), $result], TicketState::Testing, null, 30];
+        yield 'interrupted for good' => [array_fill(0, 13, $thread('interrupted')), null, StuckReason::AgentFailed, 120];
+        yield 'failed' => [[$thread('failed')], null, StuckReason::AgentFailed, 0];
+        yield 'asks a question' => [[$thread('running', 1)], null, StuckReason::AgentAskedQuestion, 0];
+        yield 'never ends' => [array_fill(0, 4, $thread('running')), null, StuckReason::AgentTimedOut, 30];
+        yield 'result is lost for good' => [[$thread('completed'), self::built(null)], TicketState::Testing, null, 0];
+    }
+
+    /**
+     * @param list<array<string, mixed>> $replies
+     */
+    #[DataProvider('threadsFoundAfterARestart')]
+    public function testABuildIsPickedUpAfterARestart(array $replies, ?TicketState $state, ?StuckReason $reason, int $waited): void
+    {
+        $this->database->run("UPDATE ticket SET state = 'building'");
+        (new JobStore($this->database, $this->clock))->start($this->ticket, 'build', 1, 'Build it.', 'codex', 'some-model', null, $this->latest, 'mcp:1');
+        $started = $this->clock->now()->getTimestamp();
+        $this->gh(self::prs(self::pr()));
+        $this->t3(...$replies);
+
+        $ticket = $this->work(until: TicketState::Testing);
+
+        self::assertSame($reason, $ticket->progress->stuckReason);
+        self::assertSame($state ?? TicketState::Stuck, $ticket->progress->state);
+        self::assertSame('mcp:1', $ticket->buildThread);
+        self::assertSame($waited, $this->clock->now()->getTimestamp() - $started);
+        self::assertStringNotContainsString('"start"', (string) file_get_contents($this->folder.'/t3.calls'), 'No second agent.');
+        self::assertCount(\count($replies), $this->calls('t3'));
+    }
+
+    public function testLosingContactWithT3IsNotAFailure(): void
+    {
+        $this->gh(self::issue(), self::prs(), self::issue(), self::defaultBranch());
+        $this->t3(['exit' => 1, 'err' => 'socket hang up']);
+
+        try {
+            $this->work();
+            self::fail('Expected an exception.');
+        } catch (CannotContinue $e) {
+            self::assertStringContainsString('may still be working', $e->getMessage());
+        }
+        self::assertSame([['outcome' => null]], $this->database->select('SELECT outcome FROM job'), 'The job stays open, so the next start looks for its agent.');
     }
 
     public function testAnAgentMustBeChosen(): void
@@ -585,7 +642,7 @@ final class TicketRunnerTest extends TestCase
     {
         $gitHub = new GitHub(__DIR__.'/../Fake/gh', $this->clock);
         $prs = new PullRequests($gitHub, new Git());
-        $agents = new AgentWork(new T3(__DIR__.'/../Fake/t3'), new JobStore($this->database, $this->clock), new StepSettingStore($this->database));
+        $agents = new AgentWork(new T3(__DIR__.'/../Fake/t3'), new JobStore($this->database, $this->clock), new StepSettingStore($this->database), $this->clock);
         $tickets = new TicketStore($this->database, $this->clock);
         $runner = new TicketRunner(
             $tickets,
@@ -593,7 +650,7 @@ final class TicketRunnerTest extends TestCase
             new BuildStep($gitHub, $prs, new Git(), $agents),
             new TestStep($gitHub, $prs, $this->clock),
             new FixTestsStep($gitHub, $prs, $agents),
-            new ReviewStep($gitHub, $prs, $agents, new JobStore($this->database, $this->clock), new FindingStore($this->database)),
+            new ReviewStep($gitHub, $prs, $agents, new FindingStore($this->database)),
             new FixReviewStep($gitHub, $prs, $agents, new FindingStore($this->database)),
             new MergeStep($gitHub, $prs, new Worktrees(new JobStore($this->database, $this->clock), new T3(__DIR__.'/../Fake/t3'), new Git())),
             new FixConflictStep($gitHub, $prs, $agents),

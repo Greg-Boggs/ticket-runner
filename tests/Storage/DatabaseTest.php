@@ -55,6 +55,9 @@ final class DatabaseTest extends TestCase
             'result' => '{"pr":7}',
             'started_at' => '2027-01-02T11:04:05.000Z',
             'ended_at' => '2027-01-02T11:05:35.000Z',
+            'visit' => 0,
+            'commit_before' => null,
+            'runs_before' => null,
         ]], $jobs->forTicket($ticket));
 
         $this->expectException(\LogicException::class);

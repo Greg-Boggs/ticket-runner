@@ -24,7 +24,8 @@ final class RunnerLock
         if (!is_dir($folder) && !@mkdir($folder, 0700, true) && !is_dir($folder)) {
             throw new CannotContinue(\sprintf('Cannot create the data folder "%s".', $folder));
         }
-        $file = fopen($folder.'/runner.lock', 'c');
+        // The "e" keeps the lock out of the commands the app runs. If the app dies, those can live on for hours.
+        $file = fopen($folder.'/runner.lock', 'ce');
         if (false === $file || !flock($file, \LOCK_EX | \LOCK_NB)) {
             throw new CannotContinue('Another runner is already working. Only one can run at a time.');
         }

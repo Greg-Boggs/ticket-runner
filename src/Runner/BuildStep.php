@@ -48,20 +48,22 @@ final readonly class BuildStep
 
     public function build(Ticket $ticket): Happening
     {
-        // An earlier run may have got this far before it stopped.
-        $pr = $this->pullRequests->open($ticket);
-        if (null !== $pr) {
-            return new Happening(TicketEvent::PrOpened, $pr->url, $pr->number);
+        // The agent may still be working even if its PR is open, so ask about the agent first.
+        $work = $this->agents->resume($ticket, AgentStep::Build, self::RESULT);
+        if (null === $work) {
+            $pr = $this->pullRequests->open($ticket);
+            if (null !== $pr) {
+                return new Happening(TicketEvent::PrOpened, $pr->url, $pr->number);
+            }
+            $issue = $this->gitHub->issue($ticket->repository, $ticket->number);
+            $base = $this->git->latest($ticket->folder, $this->gitHub->defaultBranch($ticket->repository));
+            $work = $this->agents->start($ticket, AgentStep::Build, $base, self::prompt($ticket, $issue), self::RESULT);
         }
 
-        $issue = $this->gitHub->issue($ticket->repository, $ticket->number);
-        $base = $this->git->latest($ticket->folder, $this->gitHub->defaultBranch($ticket->repository));
-        $outcome = $this->agents->start($ticket, AgentStep::Build, 1, self::prompt($ticket, $issue), self::RESULT, $base, $ticket->branch());
-
         // What the agent says about its PR does not count. What GitHub says does.
-        $happening = AgentWork::problem($outcome) ?? $this->confirm($ticket);
+        $happening = AgentWork::problem($work->outcome) ?? $this->confirm($ticket);
 
-        return new Happening($happening->event, $happening->detail, $happening->prNumber, $outcome->threadId);
+        return new Happening($happening->event, $happening->detail, $happening->prNumber, $work->outcome->threadId);
     }
 
     private function confirm(Ticket $ticket): Happening
