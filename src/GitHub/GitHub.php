@@ -415,6 +415,28 @@ final readonly class GitHub
     }
 
     /**
+     * Closes an epic, unless one of its sub-issues is still open. Those can be issues that the app knows nothing about.
+     *
+     * @return bool whether it is closed now
+     */
+    public function closeEpic(Repository $repository, int $number): bool
+    {
+        $epic = $this->json($repository, ['issue', 'view', (string) $number, '--repo', $repository->name, '--json', 'state,subIssues']);
+        if ('OPEN' !== self::text($epic, 'state')) {
+            return true;
+        }
+        $subIssues = self::map($epic['subIssues'] ?? null);
+        $nodes = self::rows($subIssues['nodes'] ?? null);
+        // If GitHub does not list all of them, one of the others may be open.
+        if (self::int($subIssues, 'totalCount') !== \count($nodes) || array_any($nodes, static fn (array $issue): bool => 'CLOSED' !== self::text($issue, 'state'))) {
+            return false;
+        }
+        $this->closeIssue($repository, $number);
+
+        return true;
+    }
+
+    /**
      * Merges only if the PR is still at the commit that passed its tests.
      *
      * The answer comes from looking at the PR afterwards and not from what gh printed. It is safe to call again.

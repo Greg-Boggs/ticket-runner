@@ -302,6 +302,60 @@ final class QueueRunCommandTest extends KernelTestCase
         self::assertSame(StopAt::Project, $this->stop()?->kind);
     }
 
+    public function testAnEpicIsClosedOnceYouHaveGonePastItsReview(): void
+    {
+        foreach ([1 => 10, 2 => 20, 3 => 30] as $number => $epic) {
+            $this->ticket($number, $epic);
+            $this->projects->addEpic($this->project, $epic, 'Epic '.$epic);
+        }
+        $this->database->run("UPDATE ticket SET state = 'done' WHERE number = 1");
+        $main = ['out' => ['defaultBranchRef' => ['name' => 'main']]];
+        $go = new GoStore($this->database);
+        $closed = fn (): array => array_column($this->database->select('SELECT number FROM epic WHERE closed ORDER BY number'), 'number');
+
+        // The review of epic 10 comes first. Notes on it would become tickets of it.
+        $go->go($this->project, StopAt::Epic, 10);
+        $this->fake('gh', $main);
+        $this->work();
+        self::assertSame([], $closed());
+
+        // You go on to epic 20. GitHub closes epic 10, but the app is stopped before it hears that.
+        $go->go($this->project, StopAt::Epic, 20);
+        $this->fake('gh', self::epic(true, [1 => false]), ['exit' => 1, 'err' => 'The line went dead.'], self::issue(2, [9]));
+        $this->work();
+        self::assertSame(['#2 is blocked by #9 (not chosen for this project).'], $go->get($this->project)->problems, 'It carries on without it.');
+        self::assertSame([], $closed());
+        $go->go($this->project, StopAt::Epic, 20);
+        $this->fake('gh', self::epic(false, [1 => false]), self::issue(2, [9]));
+        $this->work();
+        self::assertSame([10], $closed());
+
+        // #2 is skipped, so its issue is open, and so is one that the app does not know. GitHub may also not list them all.
+        $this->database->run("UPDATE ticket SET state = 'skipped' WHERE number = 2");
+        foreach ([self::epic(true, [2 => true]), self::epic(true, [2 => false, 99 => true]), self::epic(true, [2 => false], 101)] as $epic) {
+            $go->go($this->project, StopAt::Epic, 30);
+            $this->fake('gh', $epic, self::issue(3, [9]));
+            $this->work();
+            self::assertSame([10], $closed());
+        }
+
+        // At the end there is no review of an epic any more. This is the last chance, so an outage is waited out.
+        $this->database->run("UPDATE ticket SET state = 'done'");
+        $this->fake('gh', self::epic(true, [2 => false]), ['out' => ''], $main, $main, $main, ['exit' => 1, 'err' => 'HTTP 502'], $main, self::epic(true, [3 => false]), ['out' => '']);
+        $this->fake('t3', self::summary('A shop.'), self::reportThread());
+        $go->go($this->project, StopAt::Epic, 30);
+        $this->work();
+        self::assertSame([], $go->get($this->project)->problems);
+        self::assertSame([10, 20, 30], $closed());
+        self::assertSame('A shop.', $this->stop()?->summary);
+        preg_match_all('/"issue","close","(\d+)"/', (string) file_get_contents($this->folder.'/gh.calls'), $asked);
+        self::assertSame(['10', '20', '30'], $asked[1]);
+
+        // A new ticket in an epic that you opened again.
+        $this->ticket(4, 10);
+        self::assertSame([20, 30], $closed());
+    }
+
     /**
      * The step that is finished after you press Pause can be the one that gets it ready.
      */
@@ -581,6 +635,19 @@ final class QueueRunCommandTest extends KernelTestCase
             'number' => $number, 'title' => 'Ticket '.$number, 'body' => '', 'state' => $open ? 'OPEN' : 'CLOSED', 'labels' => [], 'parent' => null,
             'blockedBy' => ['totalCount' => \count($blockers), 'nodes' => array_map(static fn (int $blocker): array => ['number' => $blocker, 'state' => 'OPEN', 'url' => 'https://github.com/example/shop/issues/'.$blocker], $blockers)],
         ]];
+    }
+
+    /**
+     * @param array<int, bool> $issues whether each one is open
+     *
+     * @return array<string, mixed>
+     */
+    private static function epic(bool $open, array $issues, ?int $total = null): array
+    {
+        return ['out' => ['state' => $open ? 'OPEN' : 'CLOSED', 'subIssues' => [
+            'totalCount' => $total ?? \count($issues),
+            'nodes' => array_map(static fn (int $number, bool $isOpen): array => ['number' => $number, 'state' => $isOpen ? 'OPEN' : 'CLOSED'], array_keys($issues), $issues),
+        ]]];
     }
 
     /**

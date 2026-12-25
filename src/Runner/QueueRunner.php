@@ -83,6 +83,12 @@ final readonly class QueueRunner
             if (null === $orders->epic() && !GoButton::isBeforeDocs($rows)) {
                 $this->go->firstEpicIs($projectId, GoButton::currentEpic($rows) ?? 0);
             }
+            try {
+                // You may still have notes on the epic that you stop at, and those become tickets of it.
+                $this->closeEpics($projectId, except: StopAt::Epic === $orders->stopAt() ? $orders->epic() : null);
+            } catch (GitHubException) {
+                // Like a label, this is no reason to stop. It is tried again after the next ticket, and at the end.
+            }
             $next = $this->next($projectId, $orders);
             if ($next instanceof QueueEnd) {
                 return $this->end($projectId, $orders, $next);
@@ -210,8 +216,21 @@ final readonly class QueueRunner
             QueueEndReason::Finished => $this->report($projectId, $orders),
             default => null,
         };
+        if (QueueEndReason::Finished === $end->reason) {
+            // Nothing comes after this, so here a failure counts. Notes on the whole project belong to no epic.
+            $this->closeEpics($projectId);
+        }
 
         return $end;
+    }
+
+    private function closeEpics(int $projectId, ?int $except = null): void
+    {
+        foreach (array_diff($this->projects->epicsToClose($projectId), [$except]) as $epic) {
+            if ($this->gitHub->closeEpic($this->projects->repository($projectId), $epic)) {
+                $this->projects->epicIsClosed($projectId, $epic);
+            }
+        }
     }
 
     /**
