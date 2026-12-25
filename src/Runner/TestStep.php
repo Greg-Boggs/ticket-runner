@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Runner;
 
+use App\Git\GitException;
 use App\GitHub\CheckState;
 use App\GitHub\FailedCheck;
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
-use App\GitHub\PullRequestState;
 use App\Ticket\TicketEvent;
 use Symfony\Component\Clock\ClockInterface;
 
@@ -27,7 +27,7 @@ final readonly class TestStep
     /** GitHub has short outages. This many failures in a row is something else. */
     private const int MAX_ERRORS = 10;
 
-    public function __construct(private GitHub $gitHub, private ClockInterface $clock)
+    public function __construct(private GitHub $gitHub, private PullRequests $pullRequests, private ClockInterface $clock)
     {
     }
 
@@ -38,8 +38,8 @@ final readonly class TestStep
         $errors = 0;
         while (true) {
             try {
-                $pr = $this->gitHub->pullRequestFor($ticket->repository, $ticket->branch());
-                if (null === $pr || PullRequestState::Open !== $pr->state) {
+                $pr = $this->pullRequests->open($ticket);
+                if (null === $pr) {
                     return new Happening(TicketEvent::PrMissing, \sprintf('The PR for the branch "%s" is no longer open.', $ticket->branch()));
                 }
                 if ($pr->commit !== $commit) {
@@ -48,7 +48,7 @@ final readonly class TestStep
                 }
                 $checks = $this->gitHub->checks($ticket->repository, $commit);
                 $errors = 0;
-            } catch (GitHubException $e) {
+            } catch (GitException|GitHubException $e) {
                 if (++$errors >= self::MAX_ERRORS) {
                     throw new CannotContinue('GitHub keeps failing: '.$e->getMessage(), previous: $e);
                 }

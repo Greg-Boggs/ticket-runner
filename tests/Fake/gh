@@ -21,7 +21,11 @@ $script = (string) getenv('FAKE_GH');
 $replies = json_decode((string) file_get_contents($script), true, flags: \JSON_THROW_ON_ERROR);
 $reply = array_shift($replies) ?? throw new LogicException('The test did not expect another call to gh.');
 file_put_contents($script, json_encode($replies));
-file_put_contents($script.'.calls', json_encode(['arguments' => $arguments, 'token' => getenv('GH_TOKEN')])."\n", \FILE_APPEND);
+file_put_contents($script.'.calls', json_encode([
+    'arguments' => $arguments,
+    'token' => getenv('GH_TOKEN'),
+    'input' => [] !== array_intersect(['--body-file', 'body=@-'], $arguments) ? stream_get_contents(\STDIN) : null,
+])."\n", \FILE_APPEND);
 
 fwrite(\STDOUT, is_string($reply['out'] ?? '') ? $reply['out'] ?? '' : json_encode($reply['out']));
 fwrite(\STDERR, $reply['err'] ?? '');

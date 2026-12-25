@@ -46,7 +46,7 @@ final readonly class FixTestsStep
             return new Happening(TicketEvent::FixPushed, $pr->commit);
         }
 
-        $outcome = $this->agents->carryOn($ticket, AgentStep::FixTests, $ticket->progress->testFixes, $this->prompt($ticket, $checks, $pr->number), self::RESULT);
+        $outcome = $this->agents->carryOn($ticket, AgentStep::FixTests, $ticket->progress->testFixes, $pr->commit, $this->prompt($ticket, $checks, $pr->number), self::RESULT);
         $problem = AgentWork::problem($outcome);
         if (null !== $problem) {
             return $problem;

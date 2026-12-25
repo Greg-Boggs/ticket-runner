@@ -4,41 +4,40 @@ declare(strict_types=1);
 
 namespace App\Runner;
 
+use App\Git\Git;
 use App\GitHub\GitHub;
 use App\GitHub\PullRequest;
 use App\GitHub\PullRequestState;
-use Symfony\Component\Clock\ClockInterface;
 
 /**
- * Looks up a ticket's PR on GitHub.
+ * Looks up a ticket's PR.
+ *
+ * For some seconds after a push, GitHub's API can still name the old commit. So the commit comes from the Git server,
+ * which is right at once. Every step gets the PR from here, or it could test or review code that is out of date.
  */
 final readonly class PullRequests
 {
-    public function __construct(private GitHub $gitHub, private ClockInterface $clock)
+    public function __construct(private GitHub $gitHub, private Git $git)
     {
     }
 
     public function open(Ticket $ticket): ?PullRequest
     {
         $pr = $this->gitHub->pullRequestFor($ticket->repository, $ticket->branch());
-
-        return PullRequestState::Open === $pr?->state ? $pr : null;
-    }
-
-    /**
-     * Whether something was pushed after the given commit. GitHub can take a few seconds to show a push.
-     */
-    public function hasMovedFrom(Ticket $ticket, string $commit): bool
-    {
-        for ($try = 1; $try <= 4; ++$try) {
-            if (null !== ($pr = $this->open($ticket)) && $pr->commit !== $commit) {
-                return true;
-            }
-            if ($try < 4) {
-                $this->clock->sleep(5);
-            }
+        if (PullRequestState::Open !== $pr?->state) {
+            return null;
         }
 
-        return false;
+        return new PullRequest($pr->number, $pr->state, $this->commit($ticket), $pr->url, $pr->hasConflict);
+    }
+
+    public function hasMovedFrom(Ticket $ticket, string $commit): bool
+    {
+        return $this->commit($ticket) !== $commit;
+    }
+
+    private function commit(Ticket $ticket): string
+    {
+        return $this->git->latest($ticket->folder, $ticket->branch());
     }
 }

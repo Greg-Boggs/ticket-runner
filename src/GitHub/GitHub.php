@@ -18,6 +18,9 @@ final readonly class GitHub
 {
     private const int TIME_LIMIT = 60;
 
+    /** GitHub allows 65,536 characters. */
+    private const int MAX_POST = 60_000;
+
     /** Conclusions that let a PR through, as GitHub itself treats them. */
     private const array PASSING = ['success', 'neutral', 'skipped'];
 
@@ -145,6 +148,45 @@ final readonly class GitHub
     }
 
     /**
+     * Posts a review on a PR, once. The name marks it, so that a second call finds the first and does nothing.
+     */
+    public function postReview(Repository $repository, int $number, string $commit, string $name, string $text): void
+    {
+        self::requireCommit($commit);
+        $path = \sprintf('repos/%s/pulls/%d/reviews', $repository->name, $number);
+        $this->postOnce($repository, $path, $name, $text, ['api', '--method', 'POST', $path, '-f', 'event=COMMENT', '-f', 'commit_id='.$commit, '-F', 'body=@-']);
+    }
+
+    /**
+     * Posts a comment on a PR, once, in the same way.
+     */
+    public function postComment(Repository $repository, int $number, string $name, string $text): void
+    {
+        $this->postOnce($repository, \sprintf('repos/%s/issues/%d/comments', $repository->name, $number), $name, $text, ['pr', 'comment', (string) $number, '--repo', $repository->name, '--body-file', '-']);
+    }
+
+    /**
+     * @param list<string> $command The gh command that posts the text from its input
+     */
+    private function postOnce(Repository $repository, string $list, string $name, string $text, array $command): void
+    {
+        $mark = \sprintf('<!-- ticket-runner: %s -->', $name);
+        foreach (self::rows($this->json($repository, ['api', '--paginate', '--slurp', $list.'?per_page=100'])) as $page) {
+            foreach (self::rows($page) as $post) {
+                if (str_contains(\is_string($post['body'] ?? null) ? $post['body'] : '', $mark)) {
+                    return;
+                }
+            }
+        }
+        // An agent wrote this text. An @name in it must not notify a stranger.
+        $text = preg_replace('/@(?=[A-Za-z0-9])/', "@\u{200B}", $text) ?? $text;
+        if (mb_strlen($text) > self::MAX_POST) {
+            $text = mb_substr($text, 0, self::MAX_POST)."\n\n[The rest was too long to post.]";
+        }
+        $this->output($repository, $command, $text."\n\n".$mark);
+    }
+
+    /**
      * Merges only if the PR is still at the commit that passed its tests.
      *
      * The answer comes from looking at the PR afterwards and not from what gh printed. It is safe to call again.
@@ -205,9 +247,9 @@ final readonly class GitHub
     /**
      * @param list<string> $arguments
      */
-    private function output(Repository $repository, array $arguments): string
+    private function output(Repository $repository, array $arguments, ?string $input = null): string
     {
-        $process = $this->run($repository, $arguments);
+        $process = $this->run($repository, $arguments, $input);
         if (!$process->isSuccessful()) {
             throw new GitHubException(trim($process->getErrorOutput()) ?: 'gh failed without saying why.');
         }
@@ -218,7 +260,7 @@ final readonly class GitHub
     /**
      * @param list<string> $arguments
      */
-    private function run(Repository $repository, array $arguments): Process
+    private function run(Repository $repository, array $arguments, ?string $input = null): Process
     {
         // Tokens can expire within hours, so ask each time. It goes to gh in its environment and is never kept or shown.
         $token = $this->execute(['auth', 'token', '--user', $repository->account], ['GH_TOKEN' => false, 'GITHUB_TOKEN' => false]);
@@ -226,16 +268,16 @@ final readonly class GitHub
             throw new GitHubException(\sprintf('The GitHub account "%s" is not signed in. Run: gh auth login', $repository->account));
         }
 
-        return $this->execute($arguments, ['GH_TOKEN' => trim($token->getOutput()), 'GH_PROMPT_DISABLED' => '1']);
+        return $this->execute($arguments, ['GH_TOKEN' => trim($token->getOutput()), 'GH_PROMPT_DISABLED' => '1'], $input);
     }
 
     /**
      * @param list<string>                $arguments
      * @param array<string, string|false> $environment
      */
-    private function execute(array $arguments, array $environment): Process
+    private function execute(array $arguments, array $environment, ?string $input = null): Process
     {
-        $process = new Process([$this->command, ...$arguments], env: $environment, timeout: self::TIME_LIMIT);
+        $process = new Process([$this->command, ...$arguments], env: $environment, input: $input, timeout: self::TIME_LIMIT);
         try {
             $process->run();
         } catch (ProcessException $e) {

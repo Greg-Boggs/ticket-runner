@@ -40,6 +40,8 @@ final class TicketMachine
             },
             TicketState::Reviewing => match ($event) {
                 TicketEvent::ReviewFoundNothing => $this->readyOrMerge($this->with($now, reviewed: true), $rules),
+                // Only tested code is reviewed.
+                TicketEvent::HeadMoved => $this->enter($now, TicketState::Testing),
                 TicketEvent::ReviewFoundProblems => $this->enter($this->with($now, reviewed: true), TicketState::FixingReview),
                 default => $this->agentStopped($now, $event),
             },
