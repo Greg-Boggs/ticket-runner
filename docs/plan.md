@@ -227,6 +227,8 @@ You have three choices for a stuck ticket:
 
 The queue first finishes any ticket that was already started. After that it takes the first ticket, epic by epic, whose blockers are all closed on GitHub. It looks from the top again after each ticket, so a blocked ticket is only skipped until its blockers are closed. If tickets are left and none can start, the queue stops and says what blocks each one, including tickets that block each other in a circle.
 
+When every ticket of an epic is merged, the app closes the epic on GitHub too. If you stop at the end of each epic, it waits until you press Go after the review, because your notes become new tickets in that epic. An epic stays open while any of its issues is open, such as a skipped ticket.
+
 Two agents never work at the same time. An agent that ran past its time limit may still be going, and T3 has no command to stop it, so nothing else starts until it is done or you stop it in its chat.
 
 ## Problems the design has to handle

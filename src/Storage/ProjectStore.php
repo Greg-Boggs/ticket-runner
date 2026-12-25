@@ -40,6 +40,10 @@ final readonly class ProjectStore
     {
         return $this->database->transaction(function () use ($projectId, $number, $title, $epicNumber, $isDocs): int {
             $last = $this->database->select('SELECT COALESCE(MAX(position), 0) AS position FROM ticket WHERE project_id = :project', ['project' => $projectId]);
+            if (null !== $epicNumber) {
+                // If you opened the epic again for this ticket, it has to be closed again later.
+                $this->database->run('UPDATE epic SET closed = 0 WHERE project_id = :project AND number = :number', ['project' => $projectId, 'number' => $epicNumber]);
+            }
 
             return $this->database->insert('ticket', [
                 'project_id' => $projectId,
@@ -195,6 +199,28 @@ final readonly class ProjectStore
     public function hasTickets(int $projectId, int $epic): void
     {
         $this->database->run('UPDATE epic SET ticketed = 1 WHERE project_id = :project AND number = :number', ['project' => $projectId, 'number' => $epic]);
+    }
+
+    /**
+     * The epics whose tickets are all done or skipped, and that may still be open on GitHub.
+     *
+     * @return list<int>
+     */
+    public function epicsToClose(int $projectId): array
+    {
+        return array_map(static fn (array $row): int => (int) $row['number'], $this->database->select(
+            "SELECT number FROM epic e WHERE project_id = :project AND NOT closed
+             AND EXISTS (SELECT 1 FROM ticket t WHERE t.project_id = e.project_id AND t.epic_number = e.number)
+             AND NOT EXISTS (SELECT 1 FROM ticket t WHERE t.project_id = e.project_id AND t.epic_number = e.number AND t.state NOT IN ('done', 'skipped'))
+             AND NOT EXISTS (SELECT 1 FROM note n WHERE n.project_id = e.project_id AND n.epic_number = e.number)
+             ORDER BY number",
+            ['project' => $projectId],
+        ));
+    }
+
+    public function epicIsClosed(int $projectId, int $epic): void
+    {
+        $this->database->run('UPDATE epic SET closed = 1 WHERE project_id = :project AND number = :number', ['project' => $projectId, 'number' => $epic]);
     }
 
     public function plan(int $projectId): ?string
