@@ -22,7 +22,7 @@ php=8.6
 app=$(mktemp -d)
 trap 'rm -rf "$app"' EXIT
 chmod 755 "$app"
-git -C "$root" archive HEAD bin config migrations public src templates .env LICENSE composer.json composer.lock symfony.lock | tar -x -C "$app"
+git -C "$root" archive HEAD bin config migrations public src templates .env LICENSE install.sh composer.json composer.lock symfony.lock | tar -x -C "$app"
 sed -i 's/^APP_ENV=.*/APP_ENV=prod/' "$app/.env"
 echo "$version" > "$app/VERSION"
 cp "$root/packaging/php.ini" "$app/"

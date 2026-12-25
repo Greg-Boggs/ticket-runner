@@ -24,6 +24,14 @@ ticket-runner autostart on
 ticket-runner autostart off
 ```
 
+To update, press Pause and wait for the current step, stop the app, and run:
+
+```sh
+ticket-runner update
+```
+
+An update keeps everything: your projects, the queue, prompts and history. If your data has to be upgraded, the app first saves a copy next to it, as `ticket-runner.sqlite.before-…`. If anything goes wrong, you keep the version you had.
+
 To remove it, stop it first. Your projects and settings stay in `~/.local/share/ticket-runner`, unless you add `--data` at the end.
 
 ```sh
