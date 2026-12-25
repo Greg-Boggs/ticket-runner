@@ -35,7 +35,7 @@ pre { max-height: 24rem; margin: .5rem 0; padding: .75rem; overflow: auto; backg
 .findings li, .history li { margin: .5rem 0; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .rows { margin: .5rem 0; padding: 0; list-style: none; }
-.rows li { padding: .5rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.rows > li { padding: .5rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .rows .dim { display: block; }
 .field { margin: 1.25rem 0; }
 .field label { font-weight: 650; }
@@ -57,7 +57,7 @@ button.quiet, .button.quiet { background: var(--bg); color: var(--go); }
 button:disabled { opacity: .6; cursor: default; }
 .epic { margin-top: 1.75rem; }
 .epic h2 { margin: 0; }
-summary h2 { display: inline; }
+summary :is(h2, h3) { display: inline; }
 progress { width: 100%; accent-color: var(--go); }
 .queue li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .25rem .75rem; }
 .queue .what { flex: 1 1 15rem; min-width: 0; }

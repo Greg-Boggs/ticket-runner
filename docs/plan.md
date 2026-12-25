@@ -114,7 +114,7 @@ waiting  #287  Email a receipt        blocked by #289
 
 ### Review
 
-This page fills in when Go reaches its stopping point. It covers one PR, one epic or the whole project, depending on what you chose. It shows what changed, how to try it yourself, links to the PRs, any review findings the agent chose not to fix, and any tickets that were skipped.
+This page fills in when Go reaches its stopping point. It covers one PR, one epic or the whole project, depending on what you chose. It shows what changed, how to try it yourself, links to the PRs, any review findings the agent chose not to fix, and any tickets that were skipped. It also says whether the tests passed on the exact commit under review, which is the head of `main` for an epic or the project. Before the first stop it says that there is nothing to review.
 
 A text box at the bottom asks for changes. Leave it empty and Go carries on. Type in it and Go sends your notes back. For a PR, the agent fixes that same PR and reruns the tests. For an epic or the project, your notes become new tickets. Then it stops for you again.
 
@@ -161,7 +161,7 @@ Browser  <->  Ticket Runner  ->  t3 thread ...  ->  Claude or Codex
 | Step | Result |
 |---|---|
 | Create epics, create tickets | List of issue numbers |
-| Build | PR number, short summary, anything left undone |
+| Build | PR number, short summary, how to try it, anything left undone |
 | Fix tests | Fixed, or not caused by this PR, with a reason |
 | Review | List of findings, each with severity, file, and what is wrong. May be empty |
 | Fix review | For each finding: fixed, or not fixed with a reason |

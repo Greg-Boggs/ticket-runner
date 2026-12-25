@@ -167,7 +167,7 @@ final class World
             $this->state['conflict'] = false;
         }
         $thread['output'] = match ($job) {
-            'build' => ['pr' => 351, 'summary' => 'Did it.', 'undone' => ''],
+            'build' => ['pr' => 351, 'summary' => 'Did it.', 'try' => '', 'undone' => ''],
             'fix_tests' => ['outcome' => 'fixed', 'reason' => 'A typo.'],
             'reviewing' => ['findings' => [['severity' => 'high', 'file' => 'a.php', 'problem' => 'It breaks.']]],
             'fix_review' => ['answers' => [['finding' => 1, 'fixed' => true, 'reason' => 'Fixed it.']]],

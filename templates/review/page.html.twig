@@ -1,0 +1,10 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Review {{ project.name }}{% endblock %}
+
+{% block scripts %}<script src="/now.js" type="module"></script>{% endblock %}
+
+{% block body %}
+    <p><a href="{{ path('project', {project: project.id}) }}">{{ project.name }}: all tickets</a></p>
+    {{ include('_live.html.twig', {template: 'review/_now.html.twig', from: path('review_now', {project: project.id})}) }}
+{% endblock %}

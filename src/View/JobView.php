@@ -95,7 +95,7 @@ final readonly class JobView
     private static function result(array $result): array
     {
         $lines = [];
-        foreach (['summary' => '%s', 'undone' => 'Not done: %s', 'reason' => '%s', 'message' => '%s'] as $name => $format) {
+        foreach (['summary' => '%s', 'try' => 'Try it: %s', 'undone' => 'Not done: %s', 'reason' => '%s', 'message' => '%s'] as $name => $format) {
             if (\is_string($result[$name] ?? null) && '' !== trim($result[$name])) {
                 $lines[] = \sprintf($format, trim($result[$name]));
             }

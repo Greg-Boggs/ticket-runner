@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Runner;
 
+use App\Git\Git;
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
 use App\Go\Orders;
 use App\Go\StopAt;
 use App\Storage\GoStore;
 use App\Storage\ProjectStore;
+use App\Storage\ReviewStore;
 use App\Storage\TicketStore;
 use App\Ticket\TicketState;
 use Symfony\Component\Clock\ClockInterface;
@@ -31,6 +33,8 @@ final readonly class QueueRunner
         private StuckTickets $stuck,
         private GitHub $gitHub,
         private GoStore $go,
+        private ReviewStore $reviews,
+        private Git $git,
         private ClockInterface $clock,
     ) {
     }
@@ -42,7 +46,8 @@ final readonly class QueueRunner
     {
         while (true) {
             if (!$orders->mayGoOn()) {
-                return new QueueEnd(QueueEndReason::Paused);
+                // The step that you let finish may have been the last one.
+                return $this->end($projectId, $orders, $this->reached($this->projects->tickets($projectId), $orders) ?? new QueueEnd(QueueEndReason::Paused));
             }
             try {
                 $this->stuck->label($projectId);
@@ -51,7 +56,7 @@ final readonly class QueueRunner
             }
             $next = $this->next($projectId, $orders);
             if ($next instanceof QueueEnd) {
-                return $next;
+                return $this->end($projectId, $orders, $next);
             }
             // A ticket that gets stuck is set aside, and the others carry on.
             $this->go->busy($projectId, true);
@@ -89,19 +94,18 @@ final readonly class QueueRunner
                 return (int) $row['id'];
             }
         }
+        $end = $this->reached($rows, $orders);
+        if (null !== $end) {
+            return $end;
+        }
         foreach ($rows as $row) {
             if (TicketState::ReadyForYou->value === $row['state']) {
-                return StopAt::Pr !== $orders->stopAt() ? (int) $row['id'] : new QueueEnd(QueueEndReason::ReadyForYou, $this->tickets->get((int) $row['id']));
+                return (int) $row['id'];
             }
         }
-
         $epic = StopAt::Epic === $orders->stopAt() ? $orders->epic() : null;
         if (null !== $epic) {
-            $all = $rows;
-            $rows = array_values(array_filter($rows, static fn (array $row): bool => $epic === (int) $row['epic_number']));
-            if (array_all($rows, static fn (array $row): bool => TicketState::from((string) $row['state'])->isOver())) {
-                return new QueueEnd(array_all($all, static fn (array $row): bool => TicketState::from((string) $row['state'])->isOver()) ? QueueEndReason::Finished : QueueEndReason::EpicComplete);
-            }
+            $rows = self::inEpic($rows, $epic);
         }
 
         for ($try = 1; true; ++$try) {
@@ -131,6 +135,70 @@ final readonly class QueueRunner
         $problems = [...self::stuck($rows, array_map(static fn (array $row): int => (int) $row['number'], array_values(array_filter($rows, static fn (array $row): bool => TicketState::Stuck->value === $row['state'])))), ...self::problems($states, $closed, $blockers)];
 
         return new QueueEnd([] === $problems ? QueueEndReason::Finished : QueueEndReason::Blocked, problems: $problems);
+    }
+
+    /**
+     * Whether this is where you wanted to stop. It only looks at what is saved.
+     *
+     * @param list<array<string, scalar|null>> $rows
+     */
+    private function reached(array $rows, Orders $orders): ?QueueEnd
+    {
+        if (StopAt::Pr === $orders->stopAt()) {
+            $ready = array_find($rows, static fn (array $row): bool => TicketState::ReadyForYou->value === $row['state']);
+            if (null !== $ready) {
+                return new QueueEnd(QueueEndReason::ReadyForYou, $this->tickets->get((int) $ready['id']));
+            }
+        }
+        if (self::areOver($rows)) {
+            return new QueueEnd(QueueEndReason::Finished);
+        }
+        $epic = StopAt::Epic === $orders->stopAt() ? $orders->epic() : null;
+
+        return null !== $epic && self::areOver(self::inEpic($rows, $epic)) ? new QueueEnd(QueueEndReason::EpicComplete) : null;
+    }
+
+    /**
+     * Notes what there is to review, if the queue stopped where you wanted it to.
+     */
+    private function end(int $projectId, Orders $orders, QueueEnd $end): QueueEnd
+    {
+        match ($end->reason) {
+            QueueEndReason::ReadyForYou => null === $end->ticket?->testedCommit ? null : $this->reviews->save($projectId, StopAt::Pr, $end->ticket->testedCommit, ticketId: $end->ticket->id),
+            QueueEndReason::EpicComplete => $this->reviews->save($projectId, StopAt::Epic, $this->latest($projectId), epic: $orders->epic()),
+            QueueEndReason::Finished => $this->reviews->save($projectId, StopAt::Project, $this->latest($projectId)),
+            default => null,
+        };
+
+        return $end;
+    }
+
+    /**
+     * The commit that the main branch is at now.
+     */
+    private function latest(int $projectId): string
+    {
+        $project = $this->projects->find($projectId) ?? throw new CannotContinue(\sprintf('There is no project %d.', $projectId));
+
+        return $this->git->latest($project->folder, $this->gitHub->defaultBranch($project->repository));
+    }
+
+    /**
+     * @param list<array<string, scalar|null>> $rows
+     */
+    private static function areOver(array $rows): bool
+    {
+        return array_all($rows, static fn (array $row): bool => TicketState::from((string) $row['state'])->isOver());
+    }
+
+    /**
+     * @param list<array<string, scalar|null>> $rows
+     *
+     * @return list<array<string, scalar|null>>
+     */
+    private static function inEpic(array $rows, int $epic): array
+    {
+        return array_values(array_filter($rows, static fn (array $row): bool => $epic === (int) $row['epic_number']));
     }
 
     /**

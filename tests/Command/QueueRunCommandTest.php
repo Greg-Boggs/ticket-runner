@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Command;
 
+use App\Go\Stop;
 use App\Go\StopAt;
 use App\Project\Reorder;
 use App\Runner\AgentStep;
@@ -14,6 +15,7 @@ use App\Storage\DataFolder;
 use App\Storage\GoStore;
 use App\Storage\JobStore;
 use App\Storage\ProjectStore;
+use App\Storage\ReviewStore;
 use App\Storage\StepSettingStore;
 use App\Storage\TicketStore;
 use App\T3\AgentChoice;
@@ -94,7 +96,7 @@ final class QueueRunCommandTest extends KernelTestCase
             ['out' => []],
             self::issue(6, [5]),
         );
-        $this->fake('t3', ['out' => ['threadId' => 'mcp:1', 'status' => 'completed', 'reply' => '', 'error' => null, 'output' => ['pr' => 0, 'summary' => '', 'undone' => '']]]);
+        $this->fake('t3', ['out' => ['threadId' => 'mcp:1', 'status' => 'completed', 'reply' => '', 'error' => null, 'output' => ['pr' => 0, 'summary' => '', 'try' => '', 'undone' => '']]]);
 
         $said = $this->queue(Command::FAILURE, true);
 
@@ -207,6 +209,7 @@ final class QueueRunCommandTest extends KernelTestCase
         self::assertStringContainsString('No tickets are chosen', $this->queue(Command::FAILURE));
         $this->ticket(5);
         $this->database->run("UPDATE ticket SET state = 'done'");
+        $this->fake('gh', ['out' => ['defaultBranchRef' => ['name' => 'main']]]);
         self::assertStringContainsString('Every chosen ticket is done.', $this->queue(Command::SUCCESS));
     }
 
@@ -218,7 +221,10 @@ final class QueueRunCommandTest extends KernelTestCase
         $this->database->run("UPDATE ticket SET state = 'done' WHERE number < 3");
         $go = new GoStore($this->database);
         $go->go($this->project, StopAt::Epic, 10);
+        $this->fake('gh', ['out' => ['defaultBranchRef' => ['name' => 'main']]]);
         $this->work();
+        $stop = $this->stop();
+        self::assertSame([StopAt::Epic, 10, null, trim($this->shell('git -C server rev-parse main')), true], [$stop?->kind, $stop?->epic, $stop?->ticketId, $stop?->commit, $stop?->isNow($go->get($this->project))]);
         self::assertFalse($go->get($this->project)->going);
         self::assertSame([], $go->get($this->project)->problems);
         self::assertSame([['state' => 'waiting']], $this->database->select('SELECT state FROM ticket WHERE number = 3'));
@@ -229,6 +235,43 @@ final class QueueRunCommandTest extends KernelTestCase
         $go->go($this->project, StopAt::Epic, 10);
         $this->work();
         self::assertSame(['#2 is blocked by #3.'], $go->get($this->project)->problems);
+        self::assertEquals($stop, $this->stop(), 'It did not get where you wanted it to stop.');
+        self::assertFalse($stop?->isNow($go->get($this->project)));
+
+        // The last epic is the end of the project.
+        $this->database->run("UPDATE ticket SET state = 'done'");
+        $go->go($this->project, StopAt::Epic, 20);
+        $this->fake('gh', ['out' => ['defaultBranchRef' => ['name' => 'main']]]);
+        $this->work();
+        self::assertSame(StopAt::Project, $this->stop()?->kind);
+    }
+
+    /**
+     * The step that is finished after you press Pause can be the one that gets it ready.
+     */
+    public function testAPullRequestIsReadyForReviewEvenIfYouPressedPause(): void
+    {
+        $id = $this->ticket(5);
+        $this->shell('git -C server branch ticket/5');
+        $commit = trim($this->shell('git -C server rev-parse ticket/5'));
+        $this->database->run("UPDATE ticket SET state = 'testing', reviewed = 1, pr_number = 50 WHERE number = 5");
+        $pause = \sprintf('php -r %s', escapeshellarg(\sprintf('(new PDO("sqlite:%s"))->exec("UPDATE project SET going = 0, go_change = go_change + 1");', $this->folder.'/data/ticket-runner.sqlite')));
+        $this->fake(
+            'gh',
+            ['run' => $pause, 'out' => [['number' => 50, 'state' => 'OPEN', 'headRefOid' => $commit, 'url' => 'https://pr', 'mergeable' => 'MERGEABLE', 'isCrossRepository' => false]]],
+            ['out' => [['check_runs' => [['id' => 1, 'name' => 'test', 'status' => 'completed', 'conclusion' => 'success', 'html_url' => 'https://run']]]]],
+            ['out' => [['statuses' => []]]],
+        );
+        $go = new GoStore($this->database);
+        $go->go($this->project, StopAt::Pr, null);
+        $this->work();
+        $stop = $this->stop();
+        self::assertSame([StopAt::Pr, $id, $commit, true], [$stop?->kind, $stop?->ticketId, $stop?->commit, $stop?->isNow($go->get($this->project))]);
+    }
+
+    private function stop(): ?Stop
+    {
+        return new ReviewStore($this->database, new MockClock())->find($this->project);
     }
 
     public function testPauseLetsTheStepFinishAndStartsNothingAfterIt(): void

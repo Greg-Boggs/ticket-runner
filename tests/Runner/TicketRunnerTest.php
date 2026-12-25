@@ -96,7 +96,7 @@ final class TicketRunnerTest extends TestCase
     public function testATicketIsBuiltAndTested(): void
     {
         $this->gh(self::issue(), self::prs(), self::issue(), self::defaultBranch(), self::prs(self::pr()), self::prs(self::pr()), ...self::checks('in_progress'), ...[self::prs(self::pr())], ...self::checks('success'));
-        $this->t3(self::built(['pr' => 351, 'summary' => 'Did it.', 'undone' => '']));
+        $this->t3(self::built(['pr' => 351, 'summary' => 'Did it.', 'try' => '', 'undone' => '']));
 
         $states = [];
         $ticket = $this->work($states);
@@ -126,7 +126,7 @@ final class TicketRunnerTest extends TestCase
     public function testAPullRequestThatDoesNotExistIsNotBelieved(): void
     {
         $this->gh(self::issue(), self::prs(), self::issue(), self::defaultBranch(), self::prs());
-        $this->t3(self::built(['pr' => 351, 'summary' => 'Did it.', 'undone' => '']));
+        $this->t3(self::built(['pr' => 351, 'summary' => 'Did it.', 'try' => '', 'undone' => '']));
 
         $ticket = $this->work();
 
@@ -149,7 +149,7 @@ final class TicketRunnerTest extends TestCase
         $title = \sprintf('#289 Retry failed payments (build, job %d)', $job);
         $found = ['out' => ['thread' => ['threadId' => 'mcp:7', 'title' => $title, 'status' => 'completed', 'branch' => 'ticket/289', 'runCount' => 1]]];
         $this->gh(self::prs(self::pr()), self::prs(self::pr()));
-        $this->t3(['out' => [['threadId' => 'mcp:7', 'title' => $title]]], $found, ['out' => ['ok' => true]], self::built(['pr' => 351, 'summary' => '', 'undone' => ''], 'mcp:7'));
+        $this->t3(['out' => [['threadId' => 'mcp:7', 'title' => $title]]], $found, ['out' => ['ok' => true]], self::built(['pr' => 351, 'summary' => '', 'try' => '', 'undone' => ''], 'mcp:7'));
 
         $ticket = $this->work(until: TicketState::Testing);
 
@@ -576,7 +576,7 @@ final class TicketRunnerTest extends TestCase
             'threadId' => 'mcp:1', 'title' => '', 'status' => $status, 'branch' => 'ticket/289', 'runCount' => 2, 'pendingRequestCount' => $questions,
         ]]];
         $away = ['exit' => 1, 'err' => 'No running T3 Code server uses /x.'];
-        $result = self::built(['pr' => 351, 'summary' => '', 'undone' => '']);
+        $result = self::built(['pr' => 351, 'summary' => '', 'try' => '', 'undone' => '']);
 
         yield 'still working, then done' => [[$thread('running'), $thread('running'), $thread('completed'), $result], TicketState::Testing, null, 20];
         yield 'interrupted, then resumed by T3' => [[$thread('interrupted'), $away, $thread('running'), $thread('completed'), $result], TicketState::Testing, null, 30];
@@ -617,7 +617,7 @@ final class TicketRunnerTest extends TestCase
         $this->t3(
             ['exit' => 1, 'out' => ['threadId' => 'mcp:1', 'status' => 'failed', 'error' => 'Claude usage limit reached.', 'output' => null]],
             ...array_fill(0, 37, $limited),
-            ...[self::thread('mcp:1', 'ticket/289', '/w', 'running'), $done, self::built(['pr' => 351, 'summary' => '', 'undone' => ''])],
+            ...[self::thread('mcp:1', 'ticket/289', '/w', 'running'), $done, self::built(['pr' => 351, 'summary' => '', 'try' => '', 'undone' => ''])],
         );
 
         $states = [];
