@@ -9,8 +9,8 @@ enum QueueEndReason: string
     /** Every ticket is done or skipped. */
     case Finished = 'finished';
 
-    /** The docs are merged, and there are no tickets yet. */
-    case DocsDone = 'docs_done';
+    /** The epics are made from the docs, and there are no tickets yet. */
+    case EpicsMade = 'epics_made';
 
     /** Every ticket in the epic is done or skipped. */
     case EpicComplete = 'epic_complete';

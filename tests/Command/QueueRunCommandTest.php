@@ -302,11 +302,11 @@ final class QueueRunCommandTest extends KernelTestCase
         self::assertSame(['#30 is blocked by #9 (not chosen for this project).', '#31 is blocked by #9 (not chosen for this project).'], $go->get($this->project)->problems, 'It did not go on to the next epic.');
     }
 
-    public function testTheDocsBecomeATicketAndTheirMergeIsNotTheEndOfTheProject(): void
+    public function testTheDocsBecomeATicket(): void
     {
         $this->projects->savePlan($this->project, 'A shop.');
         $notes = new NoteStore($this->database);
-        $notes->add($this->project, 0, 'Write the docs', 'From the plan.', isDocs: true);
+        $notes->add($this->project, 0, 'Write the docs', 'From the plan.', NoteStore::DOCS);
         $this->fake('gh', ['out' => [[]]], ['out' => "https://github.com/example/shop/issues/1\n"], self::issue(1), self::issue(1), ['out' => []], $empty = ['out' => ['defaultBranchRef' => ['name' => '']]], $empty);
         $go = new GoStore($this->database);
         $go->go($this->project, StopAt::Pr, null);
@@ -314,14 +314,52 @@ final class QueueRunCommandTest extends KernelTestCase
         self::assertSame([['number' => 1, 'kind' => 'docs']], $this->database->select('SELECT number, kind FROM ticket'));
         self::assertSame([], $notes->all($this->project));
         self::assertSame(['example/shop has no commits yet, so there is nothing to branch from. Push one first, for example with a README.'], $go->get($this->project)->problems);
+    }
 
+    public function testEpicsAreMadeFromTheDocsOnce(): void
+    {
+        $docs = $this->projects->addTicket($this->project, 1, 'Write the docs', null, true);
         $this->database->run("UPDATE ticket SET state = 'done'");
-        $this->fake('gh');
+        $main = ['out' => ['defaultBranchRef' => ['name' => 'main']]];
+        $go = new GoStore($this->database);
+        $notes = new NoteStore($this->database);
+
+        // An answer that is no use stops the project, and the next Go asks a new agent.
+        $this->fake('gh', $main, $main);
+        $this->fake('t3', ['out' => ['threadId' => 'mcp:1', 'status' => 'completed', 'reply' => '', 'error' => null, 'output' => ['epics' => []]]]);
+        $go->go($this->project, StopAt::Project, null);
+        $this->work();
+        self::assertSame(['The epics are not made. The agent found nothing to build in the docs. Go tries it again with a new agent. You can change its prompt on the Setup page.'], $go->get($this->project)->problems);
+
+        $epics = [['title' => 'Catalog', 'body' => 'What there is.'], ['title' => 'Cart', 'body' => 'What you want.']];
+        $this->fake('gh', $main, $main, ['out' => []], ['out' => "https://github.com/example/shop/issues/10\n"], ['exit' => 1, 'err' => 'Not allowed.'], ...array_fill(0, 9, ['exit' => 1, 'err' => 'Not allowed.']));
+        $this->fake(
+            't3',
+            ['out' => ['thread' => ['threadId' => 'mcp:1', 'title' => '', 'status' => 'completed', 'branch' => 'epics/1-1', 'worktreePath' => null]]],
+            ['out' => ['threadId' => 'mcp:2', 'status' => 'completed', 'reply' => '', 'error' => null, 'output' => ['epics' => $epics]]],
+            ['out' => ['thread' => ['threadId' => 'mcp:1', 'title' => '', 'status' => 'completed', 'branch' => 'epics/1-1', 'worktreePath' => null]]],
+            ['out' => ['thread' => ['threadId' => 'mcp:2', 'title' => '', 'status' => 'completed', 'branch' => 'epics/1-2', 'worktreePath' => null]]],
+        );
+        $go->go($this->project, StopAt::Project, null);
+        $this->work();
+        self::assertSame(['Not allowed.'], $go->get($this->project)->problems);
+        self::assertSame([], $this->projects->plannedEpics($this->project), 'An epic without its label is not ready.');
+        self::assertSame(['Catalog', 'Cart'], array_column($notes->all($this->project), 'title'));
+        self::assertStringContainsString('--branch","epics\/1-2"', (string) file_get_contents($this->folder.'/t3.calls'));
+
+        // The first issue is there already, without its label. No agent is asked again.
+        $this->fake('t3');
+        $mark = $notes->all($this->project)[0]['mark'];
+        $there = ['out' => [['number' => 10, 'body' => 'What there is. <!-- ticket-runner: '.$mark.' -->']]];
+        $this->fake('gh', $there, ['out' => []], $there, ['out' => "https://github.com/example/shop/issues/11\n"], ['out' => []]);
         $go->go($this->project, StopAt::Project, null);
         $this->work();
         self::assertSame([], $go->get($this->project)->problems);
-        self::assertFalse($go->get($this->project)->going);
+        self::assertSame([10 => 'Catalog', 11 => 'Cart'], $this->projects->plannedEpics($this->project));
+        self::assertSame([], $notes->all($this->project));
         self::assertNull($this->stop(), 'There is no project to review yet.');
+        self::assertSame(['agent_failed', 'epics_written'], array_column(new TicketStore($this->database, new MockClock())->history($docs), 'event'));
+        self::assertStringContainsString('"repos\/example\/shop\/issues\/11\/labels","-f","labels[]=epic"', (string) file_get_contents($this->folder.'/gh.calls'));
     }
 
     public function testNothingElseStartsAfterNotesOnAPullRequest(): void

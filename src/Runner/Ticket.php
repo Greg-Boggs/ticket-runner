@@ -56,10 +56,18 @@ final readonly class Ticket
     }
 
     /**
+     * The branch for writing the epics. Nothing is pushed from it.
+     */
+    public function epicsBranch(int $attempt): string
+    {
+        return \sprintf('epics/%d-%d', $this->number, $attempt);
+    }
+
+    /**
      * Whether the app made this branch for this ticket.
      */
     public function owns(string $branch): bool
     {
-        return $branch === $this->branch() || str_starts_with($branch, \sprintf('review/%d-', $this->number));
+        return $branch === $this->branch() || str_starts_with($branch, \sprintf('review/%d-', $this->number)) || str_starts_with($branch, \sprintf('epics/%d-', $this->number));
     }
 }

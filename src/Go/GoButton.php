@@ -38,6 +38,8 @@ final readonly class GoButton
         - [ ] Only documentation changes.
         BODY;
 
+    private const string MAKES_EPICS = 'It creates the epics on GitHub from the docs, one issue for each. It writes no code.';
+
     public function __construct(
         private Database $database,
         private GoStore $store,
@@ -59,18 +61,22 @@ final readonly class GoButton
         // While it works, a page that is a moment behind may still pause it. The rest has to match exactly.
         $token = $state->going ? 'going' : $this->store->version($projectId);
         if ($state->going) {
+            if (self::isAfterDocs($rows)) {
+                return $this->build($state, $token, true, 'Pause', static fn (): string => self::MAKES_EPICS.' Pause lets the current step finish first.');
+            }
             // If you stop at the epic, it is the one that was current when you said so.
             $isRunningOut = StopAt::Epic === $state->stopAt && null !== $state->epic;
 
             return $this->build($state, $token, true, 'Pause', static fn (StopAt $stopAt): string => self::stops($stopAt, self::name($rows, $isRunningOut && StopAt::Epic === $stopAt ? $state->epic : $epic)).' Pause lets the current step finish first.');
         }
 
+        $hasEpics = [] !== $this->projects->plannedEpics($projectId);
         $undecided = \count(StuckInARow::find($this->tickets->projectHistory($projectId)));
         $off = match (true) {
             [] === $rows && [] === $notes && null === $this->projects->plan($projectId) => ['Add a plan first', 'Add a plan, or choose tickets that are already on GitHub.'],
             $undecided > 0 => [1 === $undecided ? 'Decide on 1 ticket first' : \sprintf('Decide on %d tickets first', $undecided), 'Three tickets in a row got stuck, so everything stopped. Choose what to do with each one below.'],
-            self::isAfterDocs($rows) && [] === $notes => ['Create the epics', 'The docs are done, but the app cannot create epics yet. For now, choose tickets that are already on GitHub.'],
-            [] !== $rows && null === $epic && [] === $notes => ['All done', 'Every ticket is done or skipped.'],
+            self::isAfterDocs($rows) && $hasEpics && [] === $notes => ['Create the tickets', 'The epics are made, but the app cannot create tickets yet. For now, choose tickets that are already on GitHub.'],
+            [] !== $rows && null === $epic && [] === $notes && !self::isAfterDocs($rows) => ['All done', 'Every ticket is done or skipped.'],
             default => $this->withoutAgents($projectId),
         };
         if (null !== $off) {
@@ -79,16 +85,26 @@ final readonly class GoButton
 
         $isDocs = [] === $rows || 'docs' === (self::first($rows, static fn (TicketState $is): bool => TicketState::Waiting === $is)['kind'] ?? '');
 
+        $isEpics = self::isAfterDocs($rows) && (!$hasEpics || NoteStore::EPIC === ($notes[0]['kind'] ?? null));
+        $isMerge = 1 === \count($rows) && 'docs' === $rows[0]['kind'] && TicketState::ReadyForYou->value === $rows[0]['state'] && !$hasEpics;
+
         return $this->build(
             $state,
             $token,
             true,
             static fn (StopAt $stopAt): string => match (true) {
                 $isDocs => 'Write the docs',
+                $isMerge => 'Merge docs, create epics',
+                $isEpics => 'Create the epics',
                 [] !== $notes => 1 === \count($notes) ? 'Make the ticket from your notes' : \sprintf('Make %d tickets from your notes', \count($notes)),
                 default => self::button($rows, (int) $epic, $stopAt),
             },
-            static fn (StopAt $stopAt): string => $isDocs ? self::stopsAtDocs($stopAt) : self::stops($stopAt, self::name($rows, $epic)),
+            static fn (StopAt $stopAt): string => match (true) {
+                $isDocs => self::stopsAtDocs($stopAt),
+                $isMerge => 'It merges the PR with the docs, and then creates the epics on GitHub from them. It writes no code.',
+                $isEpics => self::MAKES_EPICS,
+                default => self::stops($stopAt, self::name($rows, $epic)),
+            },
         );
     }
 
@@ -134,7 +150,7 @@ final readonly class GoButton
             }
             if ([] === $rows && GoAction::Go === $action && [] === $this->notes->all($projectId)) {
                 // The runner makes the issue, so that it is made once whatever happens.
-                $this->notes->add($projectId, 0, self::DOCS_TITLE, self::DOCS_BODY, isDocs: true);
+                $this->notes->add($projectId, 0, self::DOCS_TITLE, self::DOCS_BODY, NoteStore::DOCS);
             }
             $this->store->go($projectId, $stopAt, self::epicWith($this->notes->all($projectId), $rows));
 
@@ -240,7 +256,7 @@ final readonly class GoButton
     {
         return StopAt::Pr === $stopAt
             ? 'It writes the docs, and stops when their PR is ready for you to read. It writes no code.'
-            : 'It writes the docs, and merges their PR without waiting for you. It writes no code.';
+            : 'It writes the docs, merges their PR without waiting for you, and creates the epics from them. It writes no code.';
     }
 
     private static function stops(StopAt $stopAt, string $epic): string
@@ -281,7 +297,7 @@ final readonly class GoButton
      */
     private static function epics(array $rows): array
     {
-        return array_values(array_unique(array_map(static fn (array $row): int => (int) $row['epic_number'], $rows)));
+        return array_values(array_unique(array_filter(array_map(static fn (array $row): int => (int) $row['epic_number'], $rows))));
     }
 
     /**

@@ -171,14 +171,25 @@ final class GoButtonTest extends TestCase
         $this->projects->addTicket(1, 1, 'Write the project docs from the plan', null, true);
         self::assertSame('Write the docs', $this->button->bar(1)->choice(StopAt::Pr)->button);
         $this->database->run("UPDATE ticket SET state = 'ready_for_you', pr_number = 2");
-        self::assertSame('Merge PR #2', $this->button->bar(1)->choice(StopAt::Pr)->button);
+        self::assertSame('Merge docs, create epics', $this->button->bar(1)->choice(StopAt::Pr)->button);
+        self::assertTrue($this->button->press(1, $this->button->bar(1)->token, StopAt::Pr, GoAction::Go));
+        self::assertSame('merging', $this->states());
+        $this->store->pause(1);
         $this->database->run("UPDATE ticket SET state = 'done'");
-        self::assertFalse($this->button->bar(1)->isOn);
+        self::assertTrue($this->button->bar(1)->isOn);
+        self::assertSame('Create the epics', $this->button->bar(1)->choice(StopAt::Pr)->button);
+        $notes->add(1, 0, 'Pay', '', NoteStore::EPIC);
         self::assertSame('Create the epics', $this->button->bar(1)->choice(StopAt::Pr)->button);
 
+        $this->projects->addEpic(1, 10, 'Shop');
+        self::assertSame('Create the epics', $this->button->bar(1)->choice(StopAt::Pr)->button, 'One is still to be made.');
+        $notes->remove((int) $notes->all(1)[0]['id']);
+        self::assertFalse($this->button->bar(1)->isOn);
+        self::assertSame('Create the tickets', $this->button->bar(1)->choice(StopAt::Pr)->button);
+
         // You chose tickets yourself.
-        $this->projects->addTicket(1, 5, 'Ticket 5', null);
-        self::assertSame('Start #5', $this->button->bar(1)->choice(StopAt::Pr)->button);
+        $this->projects->addTicket(1, 11, 'Ticket 11', 10);
+        self::assertSame('Start epic 1', $this->button->bar(1)->choice(StopAt::Pr)->button, 'The docs are not an epic.');
     }
 
     public function testNotesOnAPullRequestGoBackToItsTicket(): void

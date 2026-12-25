@@ -37,6 +37,17 @@ final class PromptText
 
                 [plan]
                 PROMPT,
+            AgentStep::Epics => <<<'PROMPT'
+                Split the project in [repository] into epics, from its documentation. You are in a new worktree with the latest [main branch], and the documentation is in README.md and docs/.
+
+                An epic is a part of the project that a person can try once it is finished. Put the epics in the order in which they have to be built, so that none needs a later one. Use as few as make sense. A small project can have just one.
+
+                Together they cover everything in the documentation, and nothing else. Leave out what is already built. If the repository does not run its tests on GitHub for every PR yet, setting that up comes first in the first epic.
+
+                Give each epic a short title without a number, and a text in Markdown that says what it is for, what is in it, what is not, and how to tell that it is complete. Do not write tickets. Someone else splits each epic into tickets later, from your text and the documentation.
+
+                Do not change any files, and do not create anything on GitHub. The app makes the issues from your answer. Nobody is watching, so decide for yourself instead of asking.
+                PROMPT,
             AgentStep::Build => <<<'PROMPT'
                 Do GitHub issue [ticket] in [repository]. Do not start any other ticket.
 

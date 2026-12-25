@@ -216,7 +216,7 @@ final class ProjectController extends AbstractController
      */
     private function data(int $project): array
     {
-        return ['project' => $this->project($project), 'queue' => $this->queue->of($project), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'stop' => $this->reviews->find($project), 'notes' => array_filter($this->notes->all($project), static fn (array $note): bool => 'docs' !== $note['kind']), 'zone' => LocalTimeZone::get()];
+        return ['project' => $this->project($project), 'queue' => $this->queue->of($project), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'stop' => $this->reviews->find($project), 'notes' => array_filter($this->notes->all($project), static fn (array $note): bool => NoteStore::TICKET === $note['kind']), 'zone' => LocalTimeZone::get()];
     }
 
     /**

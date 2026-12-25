@@ -5,21 +5,25 @@ declare(strict_types=1);
 namespace App\Storage;
 
 /**
- * Tickets that you asked for, on the review page or by starting the docs, and that are not on GitHub yet.
+ * Issues that are still to be made on GitHub: tickets that you asked for on the review page, the one for the docs, and epics.
  */
 final readonly class NoteStore
 {
+    public const string TICKET = 'ticket';
+    public const string DOCS = 'docs';
+    public const string EPIC = 'epic';
+
     public function __construct(private Database $database)
     {
     }
 
     /**
-     * @param int  $epic   zero stands for no epic
-     * @param bool $isDocs for the ticket that writes the docs, which does not come from a review
+     * @param int                                $epic zero stands for no epic
+     * @param self::TICKET|self::DOCS|self::EPIC $kind
      */
-    public function add(int $projectId, int $epic, string $title, string $body, bool $isDocs = false): void
+    public function add(int $projectId, int $epic, string $title, string $body, string $kind = self::TICKET): void
     {
-        $this->database->insert('note', ['project_id' => $projectId, 'epic_number' => $epic, 'title' => $title, 'body' => $body, 'mark' => bin2hex(random_bytes(8)), 'kind' => $isDocs ? 'docs' : 'ticket']);
+        $this->database->insert('note', ['project_id' => $projectId, 'epic_number' => $epic, 'title' => $title, 'body' => $body, 'mark' => bin2hex(random_bytes(8)), 'kind' => $kind]);
     }
 
     /**

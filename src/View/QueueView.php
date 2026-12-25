@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\View;
 
+use App\Runner\AgentStep;
 use App\Runner\RunnerLock;
 use App\Storage\GoStore;
 use App\Storage\JobStore;
@@ -29,7 +30,7 @@ final readonly class QueueView
     }
 
     /**
-     * @return array{epics: list<array{number: int, title: string, tickets: list<array<string, mixed>>, done: int, complete: bool}>, isAlive: bool, isRunning: bool, now: string}
+     * @return array{epics: list<array{number: int, index: int, title: string, tickets: list<array<string, mixed>>, done: int, complete: bool}>, isAlive: bool, isRunning: bool, now: string}
      */
     public function of(int $projectId): array
     {
@@ -44,24 +45,39 @@ final readonly class QueueView
             }
         }
 
+        // The order of the queue: the docs, the epics, and then what has no epic.
         $epics = [];
+        if ('docs' === ($rows[0]['kind'] ?? null)) {
+            $epics['docs'] = self::epic(0, 'Project docs');
+        }
+        $titles = $this->projects->plannedEpics($projectId);
+        foreach ($rows as $row) {
+            if (0 !== (int) $row['epic_number']) {
+                $titles[(int) $row['epic_number']] = (string) $row['epic_title'] ?: '#'.$row['epic_number'];
+            }
+        }
+        ksort($titles);
+        foreach ($titles as $number => $title) {
+            $epics[$number] = self::epic($number, $title, \count($epics) + (isset($epics['docs']) ? 0 : 1));
+        }
         $now = '';
         foreach ($rows as $row) {
             $state = TicketState::from((string) $row['state']);
             $ticket = $this->ticket($row, $state, $jobs[(int) $row['id']] ?? null, $isRunning, $done);
-            $number = (int) $row['epic_number'];
-            $epics[$number] ??= ['number' => $number, 'title' => 0 === $number ? 'No epic' : ((string) $row['epic_title'] ?: '#'.$number), 'tickets' => [], 'done' => 0, 'complete' => true];
+            $number = 'docs' === $row['kind'] ? 'docs' : (int) $row['epic_number'];
+            $epics[$number] ??= self::epic(0, 'No epic');
             $epics[$number]['tickets'][] = $ticket;
             $epics[$number]['done'] += TicketState::Done === $state ? 1 : 0;
             // A stuck ticket never counts as complete. You have to decide on it first.
-            $epics[$number]['complete'] = $epics[$number]['complete'] && $state->isOver();
-            if ($state->needsRunner() || ('' === $now && TicketState::ReadyForYou === $state)) {
+            $epics[$number]['complete'] = $epics[$number]['complete'] && 'running' !== $ticket['tag'] && 'stopped' !== $ticket['tag'] && $state->isOver();
+            if (\in_array($ticket['tag'], ['running', 'stopped'], true) || ('' === $now && TicketState::ReadyForYou === $state)) {
                 $now = \sprintf('#%d: %s', $ticket['number'], $ticket['about']);
             }
         }
 
         foreach ($epics as &$epic) {
             $epic['tickets'] = self::withMoves($epic['tickets']);
+            $epic['complete'] = $epic['complete'] && [] !== $epic['tickets'];
         }
         unset($epic);
 
@@ -71,6 +87,14 @@ final readonly class QueueView
             'isRunning' => $isRunning,
             'now' => '' === $now ? \sprintf('%d of %d tickets done', \count($done), \count($rows)) : $now,
         ];
+    }
+
+    /**
+     * @return array{number: int, index: int, title: string, tickets: list<array<string, mixed>>, done: int, complete: bool}
+     */
+    private static function epic(int $number, string $title, int $index = 0): array
+    {
+        return ['number' => $number, 'index' => $index, 'title' => $title, 'tickets' => [], 'done' => 0, 'complete' => true];
     }
 
     /**
@@ -111,18 +135,21 @@ final readonly class QueueView
                 $blockers[] = $blocker;
             }
         }
+        // The ticket for the docs is done by then, and stands for the project.
+        $isPlanning = null !== $job && AgentStep::Epics->value === $job['step'] && null === $job['ended_at'];
         $rules = new TicketRules(stopAtEachPr: true);
         $try = null === $view ? '' : ', try '.$view->attempt;
 
         return [
             'number' => (int) $row['number'],
             'title' => (string) $row['title'],
-            'tag' => match ($state) {
-                TicketState::ReadyForYou => 'yours',
-                TicketState::Waiting, TicketState::Stuck, TicketState::Done, TicketState::Skipped => $state->value,
+            'tag' => match (true) {
+                $isPlanning => $isRunning ? 'running' : 'stopped',
+                TicketState::ReadyForYou === $state => 'yours',
+                \in_array($state, [TicketState::Waiting, TicketState::Stuck, TicketState::Done, TicketState::Skipped], true) => $state->value,
                 default => $isRunning ? 'running' : 'stopped',
             },
-            'about' => ucfirst(match ($state) {
+            'about' => $isPlanning ? 'Creating the epics'.$try : ucfirst(match ($state) {
                 TicketState::Waiting => [] === $blockers ? '' : 'blocked by '.implode(', ', $blockers),
                 TicketState::Building, TicketState::Reviewing, TicketState::FixingReview => JobView::words($state->value).$try,
                 TicketState::FixingTests => \sprintf('fixing tests, try %d of %d', $row['test_fixes'], $rules->maxTestFixes),
@@ -132,7 +159,7 @@ final readonly class QueueView
                 TicketState::Stuck => JobView::words((string) $row['stuck_reason']),
                 TicketState::Done, TicketState::Skipped => '',
             }),
-            'limited' => $state->needsRunner() && true === $view?->isLimited,
+            'limited' => ($isPlanning || $state->needsRunner()) && true === $view?->isLimited,
             'limitResetsAt' => $view?->limitResetsAt,
             'detail' => TicketState::Stuck === $state ? $this->lastDetail((int) $row['id']) : '',
             'prNumber' => null === $row['pr_number'] ? null : (int) $row['pr_number'],
