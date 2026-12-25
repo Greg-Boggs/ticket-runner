@@ -59,7 +59,8 @@ final readonly class QueueRunner
         while (true) {
             if (!$orders->mayGoOn()) {
                 // The step that you let finish may have been the last one.
-                $reached = [] === $this->notes->all($projectId) ? $this->reached($this->projects->tickets($projectId), $orders) : null;
+                $reached = !\in_array($orders->stopAt(), [StopAt::EpicsCreated, StopAt::NextEpicTicketed, StopAt::AllEpicsTicketed], true)
+                    && [] === $this->notes->all($projectId) ? $this->reached($this->projects->tickets($projectId), $orders) : null;
 
                 return $this->end($projectId, $orders, $reached ?? new QueueEnd(QueueEndReason::Paused));
             }
@@ -73,6 +74,15 @@ final readonly class QueueRunner
             $rows = $this->projects->tickets($projectId);
             $isWithoutEpics = GoButton::isAfterDocs($rows) && !$this->projects->isSplit($projectId);
             $epic = $this->projects->epicWithoutTickets($projectId);
+            // Check after making the issues, so even after a restart an epic's tickets are on GitHub before we stop.
+            if (match ($orders->stopAt()) {
+                StopAt::EpicsCreated => GoButton::isAfterDocs($rows) && !$isWithoutEpics,
+                StopAt::NextEpicTicketed => null === $epic || $epic !== $orders->epic(),
+                StopAt::AllEpicsTicketed => null === $epic,
+                default => false,
+            }) {
+                return new QueueEnd(QueueEndReason::PlanningComplete);
+            }
             if (null === $orders->ticket() && ($isWithoutEpics || null !== $epic)) {
                 $this->go->busy($projectId, true);
                 try {

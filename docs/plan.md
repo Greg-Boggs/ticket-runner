@@ -39,7 +39,7 @@ If you stop at each PR, you review before it merges. If you stop at the epic or 
 
 One button sits at the top of every screen. Its label says what it will do next, and the menu beside it says when it will stop. A sentence underneath spells out both.
 
-The menu has the same three choices everywhere:
+For work that opens a PR, the menu offers three stopping points:
 
 | Go until | What it means | Who merges |
 |---|---|---|
@@ -47,13 +47,17 @@ The menu has the same three choices everywhere:
 | The epic is complete | Every PR in the epic is merged | The app |
 | The project is complete | Every PR in every epic is merged | The app |
 
+Create epics stops when the epic issues exist on GitHub. Create tickets can stop after the next epic gets its tickets or after all epics get their tickets. Both leave building for the next Go. Writing the report stops when the summary is ready.
+
 The label changes with the project:
 
 | Where the project is | The button says |
 |---|---|
 | Nothing has started yet | Go. A menu beside it has the step to start with |
 | The docs are started, but not done | Write the docs |
-| Docs PR is ready for review | Merge docs, create tickets |
+| Docs PR is ready for review | Merge docs, create epics |
+| The docs are done and there are no epics | Create epics |
+| Epics still need tickets | Create tickets |
 | Building | Pause. You can also change the stopping point while it runs |
 | Paused | Carry on with #289 |
 | No agent chosen, or a chosen model is gone | Choose agents first, or Choose another agent first (off) |
@@ -77,7 +81,7 @@ A project does not have to start at the beginning. Before the first Go, you choo
 
 The app cannot tell how far a project is, so the menu begins at the first step. If you start with the epics, the tickets or the report, the app makes one issue for the chats of the steps that are about the whole project, and closes it at once.
 
-A new project starts on "the PR is ready for review", so the first stop is the docs PR. After that the default is "the epic is complete".
+A new project starts on "the PR is ready for review", so the first stop is the docs PR. Once planning is complete, the default for building is "the epic is complete".
 
 Changing the menu can change the label too. If you stop at the epic, nothing outside that epic starts, so the button does not offer it.
 
@@ -304,5 +308,5 @@ Nothing is open. Settled so far:
 - It is a local web app, not a T3 fork.
 - It is built with Symfony. DDEV is for development only.
 - It installs as a single program with PHP built in.
-- The Go button has three stopping points: PR, epic and project.
+- The Go button offers stopping points for the current step.
 - You choose the agent, model and effort for each step. Claude building and Codex reviewing is only the starting choice.

@@ -464,8 +464,24 @@ final class ProjectControllerTest extends WebTestCase
         $this->chooseAgents($project);
         $go = new GoStore($this->database);
         $page = $this->client->request('GET', '/projects/1');
-        self::assertSame(['Write the docs', 'Create the epics', 'Create the tickets', 'Build tickets', 'Write the report'], $page->filter('#start option')->each(static fn (Crawler $option): string => $option->text()));
-        $form = static fn (string $start): Form => $page->selectButton('go')->form(['start' => $start, 'until' => 'epic']);
+        self::assertSame(['Write the docs', 'Create epics', 'Create tickets', 'Build tickets', 'Write the report'], $page->filter('#start option')->each(static fn (Crawler $option): string => $option->text()));
+        $form = static function (string $start) use ($page): Form {
+            // The browser enables the selected start step's stopping points.
+            foreach ($page->filter('#until option') as $option) {
+                if ($option instanceof \DOMElement) {
+                    $option->removeAttribute('disabled');
+                }
+            }
+
+            return $page->selectButton('go')->form([
+                'start' => $start,
+                'until' => match ($start) {
+                    'epics' => 'epics-created',
+                    'tickets' => 'next-epic-ticketed',
+                    default => 'epic',
+                },
+            ]);
+        };
 
         $this->client->submit($form('docs'));
         self::assertResponseRedirects('/projects/1/plan', 303);
@@ -487,6 +503,10 @@ final class ProjectControllerTest extends WebTestCase
         self::assertSame([8 => 'Epic 8'], $this->projects->plannedEpics($project), 'The other one has tickets.');
         $this->client->followRedirect();
         self::assertSelectorNotExists('#start');
+        self::assertSelectorTextSame('#go', 'Pause');
+        self::assertSelectorExists('#stop-options[hidden]');
+        self::assertSelectorNotExists('#change');
+        self::assertSame(StopAt::NextEpicTicketed, $go->get($project)->stopAt);
 
         $this->client->submit($form('epics'));
         self::assertResponseRedirects('/projects/1?moved=1', 303, 'It has started since.');

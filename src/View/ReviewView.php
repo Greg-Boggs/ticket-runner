@@ -67,6 +67,7 @@ final readonly class ReviewView
                 StopAt::Pr => $row['id'] !== $stop->ticketId,
                 StopAt::Epic => $number !== $stop->epic,
                 StopAt::Project => false,
+                default => throw new \LogicException('Planning does not create a PR review.'),
             }) {
                 continue;
             }

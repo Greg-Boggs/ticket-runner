@@ -21,10 +21,21 @@ enum StartAt: string
     {
         return match ($this) {
             self::Docs => 'Write the docs',
-            self::Epics => 'Create the epics',
-            self::Tickets => 'Create the tickets',
+            self::Epics => 'Create epics',
+            self::Tickets => 'Create tickets',
             self::Build => 'Build tickets',
             self::Report => 'Write the report',
+        };
+    }
+
+    /** @return non-empty-list<StopAt> */
+    public function stops(): array
+    {
+        return match ($this) {
+            self::Epics => [StopAt::EpicsCreated],
+            self::Tickets => [StopAt::NextEpicTicketed, StopAt::AllEpicsTicketed],
+            self::Report => [StopAt::Project],
+            self::Docs, self::Build => StopAt::building(),
         };
     }
 
@@ -35,7 +46,7 @@ enum StartAt: string
     {
         return match ($this) {
             self::Docs => 'Write the project docs from the plan',
-            self::Epics => 'Create the epics and tickets from the docs',
+            self::Epics => 'Create epics from the docs',
             self::Tickets => 'Create the tickets of the epics',
             self::Report => 'Write a report on the project',
             self::Build => throw new \LogicException('The tickets are there already.'),

@@ -14,7 +14,7 @@ interface Orders
 
     public function stopAt(): StopAt;
 
-    /** The epic to finish if the runner is to stop at the end of one. Zero stands for the tickets without an epic. */
+    /** The epic to finish building or creating tickets for. Zero stands for tickets without an epic. */
     public function epic(): ?int;
 
     /** The id of the only ticket to work on, because you sent notes on its PR. Null if any ticket will do. */

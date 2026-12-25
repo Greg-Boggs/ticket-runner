@@ -460,15 +460,15 @@ final class QueueRunCommandTest extends KernelTestCase
         // The first issue is there already, without its label. No agent is asked for the epics again.
         $mark = $notes->all($this->project)[0]['mark'];
         $there = ['out' => [['number' => 10, 'body' => 'What there is. <!-- ticket-runner: '.$mark.' -->']]];
-        // Then it wants to write the tickets, but you closed both epics.
-        $this->fake('gh', $there, ['out' => []], $there, ['out' => "https://github.com/example/shop/issues/11\n"], ['out' => []], self::issue(10, open: false), self::issue(11, open: false), $main, $main, $main);
-        $this->fake('t3', $thread = ['out' => ['thread' => ['threadId' => 'mcp:2', 'title' => '', 'status' => 'completed', 'branch' => 'epics/1-2', 'worktreePath' => null]]], self::summary('Nothing yet.'), $thread, $thread, $thread);
-        $go->go($this->project, StopAt::Project, null);
+        $this->fake('gh', $there, ['out' => []], $there, ['out' => "https://github.com/example/shop/issues/11\n"], ['out' => []]);
+        $go->go($this->project, StopAt::EpicsCreated, null);
         $this->work();
         self::assertSame([], $go->get($this->project)->problems);
+        self::assertFalse($go->get($this->project)->going);
+        self::assertSame(10, $this->projects->epicWithoutTickets($this->project));
         self::assertSame([['number' => 10, 'title' => 'Catalog'], ['number' => 11, 'title' => 'Cart']], $this->database->select('SELECT number, title FROM epic WHERE planned ORDER BY number'));
         self::assertSame([], $notes->all($this->project));
-        self::assertSame(['agent_failed', 'epics_written', 'report_written'], array_column(new TicketStore($this->database, new MockClock())->history($docs), 'event'));
+        self::assertSame(['agent_failed', 'epics_written'], array_column(new TicketStore($this->database, new MockClock())->history($docs), 'event'));
         self::assertStringContainsString('"repos\/example\/shop\/issues\/11\/labels","-f","labels[]=epic"', (string) file_get_contents($this->folder.'/gh.calls'));
     }
 
@@ -524,6 +524,7 @@ final class QueueRunCommandTest extends KernelTestCase
         $this->database->run("UPDATE ticket SET state = 'done'");
         $this->projects->addEpic($this->project, 10, 'Catalog');
         $this->projects->addEpic($this->project, 11, 'Cart');
+        $this->projects->addEpic($this->project, 12, 'Checkout');
         $go = new GoStore($this->database);
         $notes = new NoteStore($this->database);
         $main = ['out' => ['defaultBranchRef' => ['name' => 'main']]];
@@ -558,20 +559,24 @@ final class QueueRunCommandTest extends KernelTestCase
         self::assertStringContainsString('with these commands: git', (string) file_get_contents($this->folder.'/t3.calls'));
 
         $there = ['out' => [['number' => 20, 'body' => 'So you see them. <!-- ticket-runner: '.$notes->all($this->project)[0]['mark'].' -->']]];
-        $this->fake(
-            'gh',
-            $there, self::issue(20), ['out' => ''],
-            $there, ['out' => "https://github.com/example/shop/issues/21\n"],
-            self::issue(11), $main, $main, $there, ['out' => "https://github.com/example/shop/issues/22\n"],
-            self::issue(20, [9]), self::issue(21, [20]),
-        );
+        $this->fake('gh', $there, self::issue(20), ['out' => ''], $there, ['out' => "https://github.com/example/shop/issues/21\n"]);
+        $go->go($this->project, StopAt::NextEpicTicketed, 10);
+        $this->work();
+        self::assertSame([[20, 10], [21, 10]], array_map(array_values(...), $this->database->select("SELECT number, epic_number FROM ticket WHERE kind = 'ticket' ORDER BY position")));
+        self::assertSame(11, $this->projects->epicWithoutTickets($this->project));
+        self::assertFalse($go->get($this->project)->going);
+        self::assertSame([], $go->get($this->project)->problems);
+
+        $this->fake('gh', self::issue(11), $main, $main, $there, ['out' => "https://github.com/example/shop/issues/22\n"], self::issue(12, open: false));
         $this->fake('t3', $thread('mcp:5'), $answer('mcp:6', ['title' => 'Fill the cart', 'blocked_by' => [21]] + $list), ...array_map($thread, ['mcp:1', 'mcp:2', 'mcp:3', 'mcp:4', 'mcp:5', 'mcp:6']));
-        $go->go($this->project, StopAt::Epic, null);
+        $go->go($this->project, StopAt::AllEpicsTicketed, null);
         $this->work();
 
         self::assertSame([[20, 10], [21, 10], [22, 11]], array_map(array_values(...), $this->database->select("SELECT number, epic_number FROM ticket WHERE kind = 'ticket' ORDER BY position")));
-        self::assertSame(['#20 is blocked by #9 (not chosen for this project).', '#21 is blocked by #20.'], $go->get($this->project)->problems, 'It started to build, and only looked at the first epic.');
-        self::assertSame(10, $go->get($this->project)->epic);
+        self::assertNull($this->projects->epicWithoutTickets($this->project));
+        self::assertSame(['done', 'waiting', 'waiting', 'waiting'], array_column($this->projects->tickets($this->project), 'state'));
+        self::assertSame([], $go->get($this->project)->problems);
+        self::assertFalse($go->get($this->project)->going);
         $calls = str_replace('\\/', '/', (string) file_get_contents($this->folder.'/gh.calls'));
         self::assertStringContainsString('"issue","edit","20","--repo","example/shop","--parent","10"', $calls);
         self::assertStringContainsString('"--title","Search","--body-file","-","--parent","10","--blocked-by","20,1"', $calls);

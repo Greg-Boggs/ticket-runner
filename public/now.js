@@ -67,17 +67,29 @@ function say() {
     const isBack = Boolean(notes?.form && notes.value.trim());
     // Before the first Go, what it does also depends on the step to start with.
     const start = document.getElementById('start');
+    const step = start?.selectedOptions[0];
+    let stopCount = 0;
+    if (menu) {
+        for (const option of menu.options) {
+            option.hidden = option.disabled = Boolean(step && !step.hasAttribute(`data-${option.value}`));
+            stopCount += Number(!option.disabled);
+        }
+        if (!menu.selectedOptions[0] || menu.selectedOptions[0].disabled) {
+            const options = [...menu.options].filter(option => !option.disabled);
+            menu.value = (options.find(option => option.defaultSelected) ?? options[0]).value;
+        }
+    }
     const words = isBack ? notes.dataset : menu?.selectedOptions[0]?.dataset ?? { button: go.dataset.button, says: says.dataset.says };
     if (isBack !== (go.value === 'back')) {
         said.textContent = `The button now says: ${words.button}`;
     }
-    go.textContent = words.button;
+    go.textContent = !isBack && step ? step.dataset.button : words.button;
     go.value = isBack ? 'back' : go.dataset.action;
     go.disabled = !isBack && 'off' in go.dataset;
-    says.textContent = !isBack && start ? start.selectedOptions[0].dataset[menu.value] : words.says;
+    says.textContent = !isBack && step ? step.getAttribute(`data-${menu.value}`) : words.says;
     // Where it stops is then fixed, and the sentence says it.
     for (const other of document.querySelectorAll('.until, #change')) {
-        other.hidden = isBack;
+        other.hidden = isBack || (other.id === 'stop-options' && stopCount < 2);
     }
 }
 

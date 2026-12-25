@@ -12,6 +12,9 @@ enum QueueEndReason: string
     /** Every ticket in the epic is done or skipped. */
     case EpicComplete = 'epic_complete';
 
+    /** The requested epics or tickets exist on GitHub. */
+    case PlanningComplete = 'planning_complete';
+
     /** You pressed Pause. */
     case Paused = 'paused';
 

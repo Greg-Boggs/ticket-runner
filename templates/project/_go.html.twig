@@ -8,7 +8,7 @@
                 <label for="start">Start with</label>
                 <select id="start" name="start" aria-describedby="says">
                     {% for start in bar.starts %}
-                        <option value="{{ start.startAt.value }}"{% for until, sentence in start.sentences %} data-{{ until }}="{{ sentence }}"{% endfor %}>{{ start.startAt.label }}</option>
+                        <option value="{{ start.startAt.value }}" data-button="{{ start.startAt.value in ['epics', 'tickets', 'report'] ? start.startAt.label : 'Go' }}"{% for until, sentence in start.sentences %} data-{{ until }}="{{ sentence }}"{% endfor %}>{{ start.startAt.label }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -16,16 +16,17 @@
             {{ go }}
         {% endif %}
         {% if bar.isOn %}
-            <div class="until">
+            <div class="until" id="stop-options"{{ bar.choices|length == 1 ? ' hidden' }}>
                 <label for="until">until</label>
                 <select id="until" name="until" aria-describedby="says">
                     {% for choice in bar.choices %}
-                        <option value="{{ choice.stopAt.value }}" data-button="{{ choice.button }}" data-says="{{ choice.sentence }}"{{ choice.stopAt == bar.stopAt ? ' selected' }}>{{ choice.stopAt.label }}</option>
+                        {% set available = not bar.starts or choice.stopAt.value in bar.starts[0].sentences|keys %}
+                        <option{{ available ? '' : ' hidden disabled' }} value="{{ choice.stopAt.value }}" data-button="{{ choice.button }}" data-says="{{ choice.sentence }}"{{ choice.stopAt == bar.stopAt ? ' selected' }}>{{ choice.stopAt.label }}</option>
                     {% endfor %}
                 </select>
             </div>
             {% if bar.starts %}{{ go }}{% endif %}
-            {% if bar.isGoing %}<button id="change" class="quiet" name="action" value="change">Change where it stops</button>{% endif %}
+            {% if bar.isGoing and bar.choices|length > 1 %}<button id="change" class="quiet" name="action" value="change">Change where it stops</button>{% endif %}
         {% endif %}
     </div>
     <p id="says" data-says="{{ now.sentence }}">{{ now.sentence }}</p>
