@@ -1,0 +1,42 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Ticket;
+
+/**
+ * Something that happened to a ticket, as confirmed by the app and not as claimed by an agent.
+ */
+enum TicketEvent: string
+{
+    case Started = 'started';
+    case PrOpened = 'pr_opened';
+    case PrMissing = 'pr_missing';
+
+    case TestsPassed = 'tests_passed';
+    case TestsFailed = 'tests_failed';
+    case NoTestsFound = 'no_tests_found';
+
+    case FixPushed = 'fix_pushed';
+    case FixHadNoCommit = 'fix_had_no_commit';
+    case FailureNotOurs = 'failure_not_ours';
+
+    case ReviewFoundNothing = 'review_found_nothing';
+    case ReviewFoundProblems = 'review_found_problems';
+    case FindingsAnswered = 'findings_answered';
+
+    case Merged = 'merged';
+    case HeadMoved = 'head_moved';
+    case Conflicted = 'conflicted';
+    case MergeRefused = 'merge_refused';
+
+    case AgentAskedQuestion = 'agent_asked_question';
+    case AgentTimedOut = 'agent_timed_out';
+    case AgentFailed = 'agent_failed';
+
+    case YouApproved = 'you_approved';
+    case YouSentNotes = 'you_sent_notes';
+    case YouRetried = 'you_retried';
+    case YouSkipped = 'you_skipped';
+    case YouFinishedByHand = 'you_finished_by_hand';
+}
