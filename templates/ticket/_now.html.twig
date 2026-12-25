@@ -18,10 +18,11 @@
 <h2>Agents</h2>
 {% for job in jobs %}
     <article class="job">
-        <h3>{{ job.step|capitalize }}{{ job.attempt > 1 ? ', try ' ~ job.attempt }}</h3>
+        <h3>{{ job.step|capitalize }}, try {{ job.attempt }}</h3>
         <p class="dim">
             {{ job.agent }}, {{ job.model }}{{ job.effort ? ', ' ~ job.effort ~ ' effort' }}.
-            {{ show.time(job.startedAt, zone) }}{% if job.endedAt %} to {{ show.time(job.endedAt, zone, job.startedAt|date('Ymd', zone) == job.endedAt|date('Ymd', zone) ? 'H:i' : 'M j, H:i') }}{% endif %}
+            {{ show.time(job.startedAt, zone) }}{% if job.endedAt %} to {{ show.time(job.endedAt, zone, job.startedAt|date('Ymd', zone) == job.endedAt|date('Ymd', zone) ? 'H:i' : 'M j, H:i') }}.
+            Took {{ job.took }}{% endif %}{% if job.waited %}, and waited {{ job.waited }} for a usage limit{% endif %}
         </p>
         <p>
             {%- if job.isLimited -%}
@@ -33,11 +34,21 @@
             {%- endif -%}
         </p>
         {% for line in job.result %}<p class="text">{{ line }}</p>{% endfor %}
-        {% if job.hasChat %}<p><a href="{{ path('ticket_thread', {project: ticket.projectId, number: ticket.number, job: job.id}) }}">Open chat<span class="unseen"> of {{ job.step }}, try {{ job.attempt }}</span></a></p>{% endif %}
+        {% if job.hasChat or ticket.prNumber %}<ul class="links">
+            {% if job.hasChat %}<li><a href="{{ path('ticket_thread', {project: ticket.projectId, number: ticket.number, job: job.id}) }}">Open chat<span class="unseen"> of {{ job.step }}, try {{ job.attempt }}</span></a></li>{% endif %}
+            {% if ticket.prNumber %}<li><a id="pr-{{ job.id }}" href="{{ github }}/pull/{{ ticket.prNumber }}">PR #{{ ticket.prNumber }}</a></li>{% endif %}
+        </ul>{% endif %}
+
         <details id="prompt-{{ job.id }}">
             <summary>What it was asked</summary>
             <pre>{{ job.prompt }}</pre>
         </details>
+        {% if job.answer %}
+            <details id="answer-{{ job.id }}">
+                <summary>Its full answer</summary>
+                <pre>{{ job.answer }}</pre>
+            </details>
+        {% endif %}
     </article>
 {% else %}
     <p class="dim">No agent has started yet.</p>

@@ -104,7 +104,7 @@ waiting  #290  Add order history
 waiting  #287  Email a receipt        blocked by #289
 ```
 
-- Click a ticket to see its history: each step, the prompt that was sent, the result, and links to the T3 thread and the PR.
+- Click a ticket to see its history: each job with its agent, the exact prompt, the result and how long it took, and links to the T3 thread and the PR. The app keeps this itself, so it is still there after the worktree is gone.
 - Drag waiting tickets to reorder them within their epic.
 - **Pause** lets the current step finish. To stop an agent mid-step, open its chat and stop it there. The installed `t3 thread` command has no way to interrupt one.
 - A stuck ticket offers three choices: try again with a note, skip it, or mark it as done by hand.
