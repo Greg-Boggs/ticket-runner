@@ -23,6 +23,29 @@ final readonly class Git
     }
 
     /**
+     * @return array<string, string|null> the branch in each worktree, by path
+     */
+    public function worktrees(string $folder): array
+    {
+        $worktrees = [];
+        foreach (explode("\0\0", $this->run($folder, ['worktree', 'list', '--porcelain', '-z'])) as $entry) {
+            if (1 === preg_match('/^worktree ([^\0]+)/', $entry, $path)) {
+                $worktrees[$path[1]] = 1 === preg_match('/\0branch refs\/heads\/([^\0]+)/', $entry, $branch) ? $branch[1] : null;
+            }
+        }
+
+        return $worktrees;
+    }
+
+    /**
+     * Without --force, Git refuses if there are changed or new files in it.
+     */
+    public function removeWorktree(string $folder, string $path): void
+    {
+        $this->run($folder, ['worktree', 'remove', $path]);
+    }
+
+    /**
      * @param list<string> $arguments
      */
     private function run(string $folder, array $arguments): string

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Runner;
 
 use App\Storage\TicketStore;
+use App\Ticket\TicketEvent;
 use App\Ticket\TicketMachine;
 use App\Ticket\TicketRules;
 use App\Ticket\TicketState;
@@ -24,16 +25,22 @@ final readonly class TicketRunner
         private FixTestsStep $fixTests,
         private ReviewStep $review,
         private FixReviewStep $fixReview,
+        private MergeStep $merge,
+        private FixConflictStep $fixConflict,
     ) {
     }
 
     /**
      * @param callable(Ticket): void $onChange called after every saved change
+     * @param bool                   $approved you want the PR merged if it is ready for you now
      */
-    public function run(int $ticketId, callable $onChange): Ticket
+    public function run(int $ticketId, callable $onChange, bool $approved = false): Ticket
     {
         $ticket = $this->tickets->get($ticketId);
-        while (null !== $happening = $this->next($ticket)) {
+        // One approval is for the PR as it is now. If it changes on the way, it comes back to you.
+        $answer = $approved && TicketState::ReadyForYou === $ticket->progress->state ? new Happening(TicketEvent::YouApproved) : null;
+        while (null !== $happening = $answer ?? $this->next($ticket)) {
+            $answer = null;
             $step = $this->machine->next($ticket->progress, $happening->event, new TicketRules(stopAtEachPr: true, allowNoTests: $ticket->allowNoTests));
             $ticket = $this->tickets->advance($ticket, $step->progress, $happening);
             $onChange($ticket);
@@ -51,8 +58,9 @@ final readonly class TicketRunner
             TicketState::FixingTests => $this->fixTests->fix($ticket),
             TicketState::Reviewing => $this->review->review($ticket),
             TicketState::FixingReview => $this->fixReview->fix($ticket),
-            // Merging comes with its own ticket.
-            default => null,
+            TicketState::Merging => $this->merge->merge($ticket),
+            TicketState::FixingConflict => $this->fixConflict->fix($ticket),
+            TicketState::ReadyForYou, TicketState::Stuck, TicketState::Done, TicketState::Skipped => null,
         };
     }
 }

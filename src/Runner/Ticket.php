@@ -34,4 +34,20 @@ final readonly class Ticket
     {
         return 'ticket/'.$this->number;
     }
+
+    /**
+     * The branch for a review, which gets its own worktree.
+     */
+    public function reviewBranch(int $attempt): string
+    {
+        return \sprintf('review/%d-%d', $this->number, $attempt);
+    }
+
+    /**
+     * Whether the app made this branch for this ticket.
+     */
+    public function owns(string $branch): bool
+    {
+        return $branch === $this->branch() || str_starts_with($branch, \sprintf('review/%d-', $this->number));
+    }
 }

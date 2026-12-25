@@ -23,9 +23,20 @@ final readonly class PullRequests
 
     public function open(Ticket $ticket): ?PullRequest
     {
+        $pr = $this->newest($ticket);
+
+        return PullRequestState::Open === $pr?->state ? $pr : null;
+    }
+
+    /**
+     * The ticket's PR whether it is open or not. An open one comes first.
+     */
+    public function newest(Ticket $ticket): ?PullRequest
+    {
         $pr = $this->gitHub->pullRequestFor($ticket->repository, $ticket->branch());
         if (PullRequestState::Open !== $pr?->state) {
-            return null;
+            // Its branch may be gone.
+            return $pr;
         }
 
         return new PullRequest($pr->number, $pr->state, $this->commit($ticket), $pr->url, $pr->hasConflict);

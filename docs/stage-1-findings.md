@@ -103,7 +103,7 @@ A script took one ticket from issue to merged PR in a private sandbox repository
 | Merge, old commit | Refused: `Head branch was modified. Review and try the merge again.` |
 | Merge, tested commit | Merged, and GitHub closed the issue |
 
-Not covered: merge conflicts, a review with no findings, and an agent that disagrees with a finding.
+Not covered by the script: merge conflicts, a review with no findings, and an agent that disagrees with a finding. The app itself has since done all three for real.
 
 ## What this changed in the plan
 

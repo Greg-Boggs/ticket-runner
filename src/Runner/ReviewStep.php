@@ -68,7 +68,7 @@ final readonly class ReviewStep
                 self::prompt($ticket, $pr, $this->gitHub->issue($ticket->repository, $ticket->number)),
                 self::RESULT,
                 $pr->commit,
-                \sprintf('review/%d-%d', $ticket->number, $attempt),
+                $ticket->reviewBranch($attempt),
             );
             $problem = AgentWork::problem($outcome);
             if (null !== $problem) {
