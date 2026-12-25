@@ -48,9 +48,17 @@ final readonly class Preview
 
             return $value;
         };
+        $epic = AgentStep::Tickets === $step ? $this->projects->epicWithoutTickets($projectId) ?? array_key_first($this->projects->plannedEpics($projectId)) : null;
         $commit = $ticket->testedCommit ?? ($step->carriesOn() ? $madeUp('tested commit', str_repeat('0', 40)) : null);
         $message = AgentWork::message($ticket, $step->carriesOn() ? $commit : null, $this->prompts->write($ticket, $step, [
             Placeholder::Plan->value => fn (): string => $this->projects->plan($projectId) ?? $madeUp('plan', 'What you want to have built.'),
+            Placeholder::Epic->value => static fn (): string => '#'.($epic ?? $madeUp('epic', '12')),
+            Placeholder::EpicText->value => function () use ($ticket, $epic, $madeUp): string {
+                $issue = null === $epic ? null : $this->gitHub->issue($ticket->repository, $epic);
+
+                return null === $issue ? $madeUp('epic', "# A part of the project\n\nWhat it is for.") : \sprintf("# %s\n\n%s", $issue->title, $issue->body);
+            },
+            Placeholder::AllEpics->value => fn (): string => $this->prompts->epics($projectId) ?: $madeUp('epic', '- #12 A part of the project (no tickets yet)'),
             Placeholder::Pr->value => static fn (): string => '#'.($ticket->prNumber ?? $madeUp('PR', '351')),
             Placeholder::Commit->value => static fn (): string => $commit ?? $madeUp('tested commit', str_repeat('0', 40)),
             Placeholder::Findings->value => function () use ($ticket, $madeUp): string {
@@ -77,7 +85,7 @@ final readonly class Preview
             }
             $state = TicketState::from((string) $row['state']);
             $score = match ($step) {
-                AgentStep::Docs, AgentStep::Epics => 1,
+                AgentStep::Docs, AgentStep::Epics, AgentStep::Tickets => 1,
                 // The first one that waits is the next one to be built.
                 AgentStep::Build => TicketState::Waiting === $state && $most < 1 ? 1 : 0,
                 AgentStep::FixTests => (TicketState::FixingTests === $state ? 4 : 0) + ($row['test_fixes'] > 0 ? 2 : 0),

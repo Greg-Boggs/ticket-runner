@@ -50,7 +50,6 @@ final readonly class QueueRunCommand
                 $io->success('Every chosen ticket is done.');
 
                 return Command::SUCCESS;
-            case QueueEndReason::EpicsMade:
             case QueueEndReason::EpicComplete:
             case QueueEndReason::Paused:
                 return Command::SUCCESS;

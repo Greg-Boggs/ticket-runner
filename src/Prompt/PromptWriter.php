@@ -8,6 +8,7 @@ use App\GitHub\GitHub;
 use App\Runner\AgentStep;
 use App\Runner\Finding;
 use App\Runner\Ticket;
+use App\Setup\Computer;
 use App\Storage\ProjectStore;
 use App\Storage\StepSettingStore;
 
@@ -16,7 +17,7 @@ use App\Storage\StepSettingStore;
  */
 final readonly class PromptWriter
 {
-    public function __construct(private StepSettingStore $settings, private ProjectStore $projects, private GitHub $gitHub)
+    public function __construct(private StepSettingStore $settings, private ProjectStore $projects, private GitHub $gitHub, private Computer $computer)
     {
     }
 
@@ -36,6 +37,8 @@ final readonly class PromptWriter
 
             return match ($placeholder) {
                 Placeholder::Plan => (string) $this->projects->plan($ticket->projectId),
+                Placeholder::AllEpics => $this->epics($ticket->projectId),
+                Placeholder::Computer => $this->computer->describe(),
                 Placeholder::Ticket => '#'.$ticket->number,
                 Placeholder::TicketText => $this->issue($ticket),
                 Placeholder::Repository => $ticket->repository->name,
@@ -55,6 +58,23 @@ final readonly class PromptWriter
             static fn (Finding $finding): string => \sprintf('%d. [%s] %s: %s', $finding->number, $finding->severity, $finding->file, $finding->problem),
             $findings,
         ));
+    }
+
+    /**
+     * The epics that the app made, each with its tickets.
+     */
+    public function epics(int $projectId): string
+    {
+        $tickets = [];
+        foreach ($this->projects->tickets($projectId) as $row) {
+            $tickets[(int) $row['epic_number']][] = \sprintf("\n  - #%d %s", $row['number'], $row['title']);
+        }
+        $lines = [];
+        foreach ($this->projects->plannedEpics($projectId) as $number => $title) {
+            $lines[] = \sprintf('- #%d %s%s', $number, $title, implode('', $tickets[$number] ?? [' (no tickets yet)']));
+        }
+
+        return implode("\n", $lines);
     }
 
     private function issue(Ticket $ticket): string

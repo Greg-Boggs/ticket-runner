@@ -12,6 +12,10 @@ use App\Runner\AgentStep;
 enum Placeholder: string
 {
     case Plan = 'plan';
+    case Epic = 'epic';
+    case EpicText = 'epic text';
+    case AllEpics = 'all epics';
+    case Computer = 'computer';
     case Ticket = 'ticket';
     case TicketText = 'ticket text';
     case Repository = 'repository';
@@ -33,6 +37,7 @@ enum Placeholder: string
         return match ($step) {
             AgentStep::Docs => [self::Plan, self::Ticket, ...$names],
             AgentStep::Epics => [self::Repository, self::MainBranch, self::Plan],
+            AgentStep::Tickets => [self::Epic, self::EpicText, self::AllEpics, self::Computer, self::Repository, self::MainBranch, self::Plan],
             AgentStep::Build => [...$always, ...$names],
             AgentStep::FixTests => [self::Pr, self::TestLog, ...$always, ...$names, self::Commit],
             AgentStep::Review, AgentStep::FixConflict => [self::Pr, ...$always, ...$names, self::Commit],
@@ -52,6 +57,10 @@ enum Placeholder: string
     {
         return match ($this) {
             self::Plan => 'Your plan, the whole text',
+            self::Epic => 'The epic’s number, such as #12',
+            self::EpicText => 'The epic’s title and full text',
+            self::AllEpics => 'Every epic with the tickets it has so far',
+            self::Computer => 'The operating system and the commands on this computer',
             self::Ticket => 'The ticket’s number, such as #289',
             self::TicketText => 'The ticket’s title and full text',
             self::Repository => 'The repository’s name',

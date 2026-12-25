@@ -62,6 +62,7 @@ final class DatabaseTest extends TestCase
             'limited_at' => null,
             'limit_resets_at' => null,
             'paused_seconds' => 0,
+            'epic' => null,
         ]], $jobs->forTicket($ticket));
 
         $this->expectException(\LogicException::class);

@@ -39,6 +39,7 @@ final readonly class QueueRunner
         private NoteStore $notes,
         private NewTickets $newTickets,
         private EpicsStep $epics,
+        private TicketsStep $epicTickets,
         private Git $git,
         private ClockInterface $clock,
     ) {
@@ -63,10 +64,13 @@ final readonly class QueueRunner
                 // A label is no reason to stop. It is tried again after the next ticket.
             }
             $rows = $this->projects->tickets($projectId);
-            if (GoButton::isAfterDocs($rows) && [] === $this->projects->plannedEpics($projectId)) {
+            $isWithoutEpics = GoButton::isAfterDocs($rows) && !$this->projects->isSplit($projectId);
+            $epic = $this->projects->epicWithoutTickets($projectId);
+            if (null === $orders->ticket() && ($isWithoutEpics || null !== $epic)) {
                 $this->go->busy($projectId, true);
                 try {
-                    $problem = $this->epics->write($this->tickets->get((int) $rows[0]['id']));
+                    $docs = $this->tickets->get((int) $rows[0]['id']);
+                    $problem = null === $epic ? $this->epics->write($docs) : $this->epicTickets->write($docs, $epic);
                 } finally {
                     $this->go->busy($projectId, false);
                 }
@@ -74,6 +78,9 @@ final readonly class QueueRunner
                     return new QueueEnd(QueueEndReason::Blocked, problems: [$problem]);
                 }
                 continue;
+            }
+            if (null === $orders->epic() && !GoButton::isBeforeDocs($rows)) {
+                $this->go->firstEpicIs($projectId, GoButton::currentEpic($rows) ?? 0);
             }
             $next = $this->next($projectId, $orders);
             if ($next instanceof QueueEnd) {
@@ -176,7 +183,8 @@ final readonly class QueueRunner
             }
         }
         if (GoButton::isAfterDocs($rows)) {
-            return new QueueEnd(QueueEndReason::EpicsMade);
+            // The epics and tickets are still to be made.
+            return null;
         }
         if (self::areOver($rows)) {
             return new QueueEnd(QueueEndReason::Finished);
@@ -191,6 +199,10 @@ final readonly class QueueRunner
      */
     private function end(int $projectId, Orders $orders, QueueEnd $end): QueueEnd
     {
+        if (true === $end->ticket?->isDocs) {
+            // From here on you do not have to look at each PR.
+            $this->go->suggest($projectId, StopAt::Epic);
+        }
         match ($end->reason) {
             QueueEndReason::ReadyForYou => null === $end->ticket?->testedCommit ? null : $this->reviews->save($projectId, StopAt::Pr, $end->ticket->testedCommit, ticketId: $end->ticket->id),
             QueueEndReason::EpicComplete => $this->reviews->save($projectId, StopAt::Epic, $this->latest($projectId), epic: $orders->epic()),

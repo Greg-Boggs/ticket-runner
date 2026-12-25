@@ -43,6 +43,22 @@ final readonly class GoStore
         );
     }
 
+    /**
+     * What the menu says after a stop, until you choose something else.
+     */
+    public function suggest(int $projectId, StopAt $stopAt): void
+    {
+        $this->database->run('UPDATE project SET stop_at = :stop WHERE id = :id', ['id' => $projectId, 'stop' => $stopAt->value]);
+    }
+
+    /**
+     * You can ask to stop at the end of the first epic before there is one.
+     */
+    public function firstEpicIs(int $projectId, int $epic): void
+    {
+        $this->database->run("UPDATE project SET stop_epic = :epic WHERE id = :id AND stop_at = 'epic' AND stop_epic IS NULL", ['id' => $projectId, 'epic' => $epic]);
+    }
+
     public function pause(int $projectId): void
     {
         $this->database->run('UPDATE project SET going = 0, go_change = go_change + 1 WHERE id = :id', ['id' => $projectId]);

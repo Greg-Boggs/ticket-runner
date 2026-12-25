@@ -38,7 +38,8 @@ final readonly class GoButton
         - [ ] Only documentation changes.
         BODY;
 
-    private const string MAKES_EPICS = 'It creates the epics on GitHub from the docs, one issue for each. It writes no code.';
+    private const string MAKES_EPICS = 'It creates the epics and their tickets on GitHub from the docs, and then starts building. ';
+    private const string MAKES_TICKETS = 'It creates the tickets of each epic on GitHub, and then starts building. ';
 
     public function __construct(
         private Database $database,
@@ -60,33 +61,29 @@ final readonly class GoButton
         $epic = self::epicWith($notes, $rows);
         // While it works, a page that is a moment behind may still pause it. The rest has to match exactly.
         $token = $state->going ? 'going' : $this->store->version($projectId);
+        $planning = $this->planning($projectId, $rows, $notes);
+        $name = '' === $planning ? self::name($rows, $epic) : 'the first epic';
         if ($state->going) {
-            if (self::isAfterDocs($rows)) {
-                return $this->build($state, $token, true, 'Pause', static fn (): string => self::MAKES_EPICS.' Pause lets the current step finish first.');
-            }
             // If you stop at the epic, it is the one that was current when you said so.
             $isRunningOut = StopAt::Epic === $state->stopAt && null !== $state->epic;
 
-            return $this->build($state, $token, true, 'Pause', static fn (StopAt $stopAt): string => self::stops($stopAt, self::name($rows, $isRunningOut && StopAt::Epic === $stopAt ? $state->epic : $epic)).' Pause lets the current step finish first.');
+            return $this->build($state, $token, true, 'Pause', static fn (StopAt $stopAt): string => $planning.self::stops($stopAt, $isRunningOut && StopAt::Epic === $stopAt ? self::name($rows, $state->epic) : $name).' Pause lets the current step finish first.');
         }
 
-        $hasEpics = [] !== $this->projects->plannedEpics($projectId);
         $undecided = \count(StuckInARow::find($this->tickets->projectHistory($projectId)));
         $off = match (true) {
             [] === $rows && [] === $notes && null === $this->projects->plan($projectId) => ['Add a plan first', 'Add a plan, or choose tickets that are already on GitHub.'],
             $undecided > 0 => [1 === $undecided ? 'Decide on 1 ticket first' : \sprintf('Decide on %d tickets first', $undecided), 'Three tickets in a row got stuck, so everything stopped. Choose what to do with each one below.'],
-            self::isAfterDocs($rows) && $hasEpics && [] === $notes => ['Create the tickets', 'The epics are made, but the app cannot create tickets yet. For now, choose tickets that are already on GitHub.'],
-            [] !== $rows && null === $epic && [] === $notes && !self::isAfterDocs($rows) => ['All done', 'Every ticket is done or skipped.'],
+            '' === $planning && [] !== $rows && null === $epic && [] === $notes => ['All done', 'Every ticket is done or skipped.'],
             default => $this->withoutAgents($projectId),
         };
         if (null !== $off) {
             return $this->build($state, $token, false, $off[0], static fn (): string => $off[1]);
         }
 
-        $isDocs = [] === $rows || 'docs' === (self::first($rows, static fn (TicketState $is): bool => TicketState::Waiting === $is)['kind'] ?? '');
-
-        $isEpics = self::isAfterDocs($rows) && (!$hasEpics || NoteStore::EPIC === ($notes[0]['kind'] ?? null));
-        $isMerge = 1 === \count($rows) && 'docs' === $rows[0]['kind'] && TicketState::ReadyForYou->value === $rows[0]['state'] && !$hasEpics;
+        $isDocs = [] === $rows || (self::isBeforeDocs($rows) && TicketState::Waiting->value === $rows[0]['state']);
+        $isMerge = self::isBeforeDocs($rows) && TicketState::ReadyForYou->value === $rows[0]['state'];
+        $isMaking = NoteStore::TICKET === ($notes[0]['kind'] ?? null);
 
         return $this->build(
             $state,
@@ -94,18 +91,36 @@ final readonly class GoButton
             true,
             static fn (StopAt $stopAt): string => match (true) {
                 $isDocs => 'Write the docs',
-                $isMerge => 'Merge docs, create epics',
-                $isEpics => 'Create the epics',
-                [] !== $notes => 1 === \count($notes) ? 'Make the ticket from your notes' : \sprintf('Make %d tickets from your notes', \count($notes)),
+                $isMerge => 'Merge docs, create tickets',
+                $isMaking => 1 === \count($notes) ? 'Make the ticket from your notes' : \sprintf('Make %d tickets from your notes', \count($notes)),
+                self::MAKES_EPICS === $planning => 'Create the epics',
+                self::MAKES_TICKETS === $planning => 'Create the tickets',
                 default => self::button($rows, (int) $epic, $stopAt),
             },
             static fn (StopAt $stopAt): string => match (true) {
-                $isDocs => self::stopsAtDocs($stopAt),
-                $isMerge => 'It merges the PR with the docs, and then creates the epics on GitHub from them. It writes no code.',
-                $isEpics => self::MAKES_EPICS,
-                default => self::stops($stopAt, self::name($rows, $epic)),
+                self::isBeforeDocs($rows) && !$isMerge || [] === $rows => StopAt::Pr === $stopAt
+                    ? 'It writes the docs, and stops when their PR is ready for you to read. It writes no code.'
+                    : 'It writes the docs, merges their PR without waiting for you, creates the epics and tickets, and then starts building. '.self::stops($stopAt, 'the first epic'),
+                default => ($isMerge ? 'It merges the docs, creates the epics and tickets from them, and then starts building. ' : $planning).self::stops($stopAt, $name),
             },
         );
+    }
+
+    /**
+     * Says what is still to be made on GitHub before anything is built. Empty if there is nothing.
+     *
+     * @param list<array<string, scalar|null>> $rows
+     * @param list<array<string, scalar|null>> $notes
+     */
+    private function planning(int $projectId, array $rows, array $notes): string
+    {
+        $kinds = array_column($notes, 'kind');
+
+        return match (true) {
+            self::isAfterDocs($rows) && (\in_array(NoteStore::EPIC, $kinds, true) || !$this->projects->isSplit($projectId)) => self::MAKES_EPICS,
+            \in_array(NoteStore::PLANNED, $kinds, true) || null !== $this->projects->epicWithoutTickets($projectId) => self::MAKES_TICKETS,
+            default => '',
+        };
     }
 
     /**
@@ -152,7 +167,10 @@ final readonly class GoButton
                 // The runner makes the issue, so that it is made once whatever happens.
                 $this->notes->add($projectId, 0, self::DOCS_TITLE, self::DOCS_BODY, NoteStore::DOCS);
             }
-            $this->store->go($projectId, $stopAt, self::epicWith($this->notes->all($projectId), $rows));
+            $notes = $this->notes->all($projectId);
+            // Before there are tickets, nobody knows which epic is the first. The runner fills it in.
+            $isEarly = [] === $rows || self::isBeforeDocs($rows) || '' !== $this->planning($projectId, $rows, $notes);
+            $this->store->go($projectId, $stopAt, $isEarly ? null : self::epicWith($notes, $rows));
 
             return true;
         });
@@ -252,11 +270,14 @@ final readonly class GoButton
         return [] !== $rows && array_all($rows, static fn (array $row): bool => 'docs' === $row['kind'] && TicketState::from((string) $row['state'])->isOver());
     }
 
-    private static function stopsAtDocs(StopAt $stopAt): string
+    /**
+     * Whether the docs are still to be written or merged.
+     *
+     * @param list<array<string, scalar|null>> $rows
+     */
+    public static function isBeforeDocs(array $rows): bool
     {
-        return StopAt::Pr === $stopAt
-            ? 'It writes the docs, and stops when their PR is ready for you to read. It writes no code.'
-            : 'It writes the docs, merges their PR without waiting for you, and creates the epics from them. It writes no code.';
+        return [] !== $rows && 'docs' === $rows[0]['kind'] && !TicketState::from((string) $rows[0]['state'])->isOver();
     }
 
     private static function stops(StopAt $stopAt, string $epic): string

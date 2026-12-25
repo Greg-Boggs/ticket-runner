@@ -152,14 +152,15 @@ final readonly class AgentWork
      * Starts a new thread in its own worktree.
      *
      * @param array<string, mixed> $schema
+     * @param int|null             $epic   the epic that it is about, if it is not about the ticket itself
      */
-    public function start(Ticket $ticket, AgentStep $step, string $commit, string $prompt, array $schema): Work
+    public function start(Ticket $ticket, AgentStep $step, string $commit, string $prompt, array $schema, ?int $epic = null): Work
     {
         $this->requireAlone($ticket);
         $prompt = self::message($ticket, null, $prompt);
         $setting = $this->setting($ticket, $step);
         $attempt = $this->attempt($ticket, $step);
-        $job = $this->open($ticket, $step, $attempt, $commit, $prompt, $setting);
+        $job = $this->open($ticket, $step, $attempt, $commit, $prompt, $setting, epic: $epic);
 
         $outcome = $this->t3->start(
             $ticket->folder,
@@ -386,7 +387,7 @@ final readonly class AgentWork
     {
         return match ($step) {
             AgentStep::Review => $ticket->reviewBranch($attempt),
-            AgentStep::Epics => $ticket->epicsBranch($attempt),
+            AgentStep::Epics, AgentStep::Tickets => $ticket->planningBranch($step, $attempt),
             default => $ticket->branch(),
         };
     }
@@ -419,11 +420,11 @@ final readonly class AgentWork
         return $setting ?? throw new CannotContinue(\sprintf('Choose an agent for the %s step first.', str_replace('_', ' ', $step->value)));
     }
 
-    private function open(Ticket $ticket, AgentStep $step, int $attempt, ?string $commit, string $prompt, StepSetting $setting, ?string $thread = null, ?int $runs = null): int
+    private function open(Ticket $ticket, AgentStep $step, int $attempt, ?string $commit, string $prompt, StepSetting $setting, ?string $thread = null, ?int $runs = null, ?int $epic = null): int
     {
         $agent = $setting->agent;
 
-        return $this->jobs->start($ticket->id, $step->value, $attempt, $prompt, $agent->agent, $agent->model, $agent->effort(), $commit, $thread, $runs);
+        return $this->jobs->start($ticket->id, $step->value, $attempt, $prompt, $agent->agent, $agent->model, $agent->effort(), $commit, $thread, $runs, $epic);
     }
 
     private function close(int $job, Outcome $outcome): Outcome

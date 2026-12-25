@@ -171,7 +171,7 @@ final class GoButtonTest extends TestCase
         $this->projects->addTicket(1, 1, 'Write the project docs from the plan', null, true);
         self::assertSame('Write the docs', $this->button->bar(1)->choice(StopAt::Pr)->button);
         $this->database->run("UPDATE ticket SET state = 'ready_for_you', pr_number = 2");
-        self::assertSame('Merge docs, create epics', $this->button->bar(1)->choice(StopAt::Pr)->button);
+        self::assertSame('Merge docs, create tickets', $this->button->bar(1)->choice(StopAt::Pr)->button);
         self::assertTrue($this->button->press(1, $this->button->bar(1)->token, StopAt::Pr, GoAction::Go));
         self::assertSame('merging', $this->states());
         $this->store->pause(1);
@@ -179,13 +179,22 @@ final class GoButtonTest extends TestCase
         self::assertTrue($this->button->bar(1)->isOn);
         self::assertSame('Create the epics', $this->button->bar(1)->choice(StopAt::Pr)->button);
         $notes->add(1, 0, 'Pay', '', NoteStore::EPIC);
-        self::assertSame('Create the epics', $this->button->bar(1)->choice(StopAt::Pr)->button);
+        self::assertStringStartsWith('It creates the epics', $this->button->bar(1)->choice(StopAt::Pr)->sentence, 'One is still to be made.');
 
         $this->projects->addEpic(1, 10, 'Shop');
         self::assertSame('Create the epics', $this->button->bar(1)->choice(StopAt::Pr)->button, 'One is still to be made.');
         $notes->remove((int) $notes->all(1)[0]['id']);
-        self::assertFalse($this->button->bar(1)->isOn);
-        self::assertSame('Create the tickets', $this->button->bar(1)->choice(StopAt::Pr)->button);
+        $bar = $this->button->bar(1);
+        self::assertTrue($bar->isOn);
+        self::assertSame('Create the tickets', $bar->choice(StopAt::Epic)->button);
+        self::assertStringStartsWith('It creates the tickets of each epic on GitHub, and then starts building. It merges', $bar->choice(StopAt::Epic)->sentence);
+        self::assertStringEndsWith('stops when every PR in the first epic is merged.', $bar->choice(StopAt::Epic)->sentence);
+        self::assertTrue($this->button->press(1, $bar->token, StopAt::Epic, GoAction::Go));
+        self::assertNull($this->store->get(1)->epic, 'The runner fills it in once there are tickets.');
+        $this->store->firstEpicIs(1, 10);
+        $this->store->firstEpicIs(1, 20);
+        self::assertSame(10, $this->store->get(1)->epic);
+        $this->store->pause(1);
 
         // You chose tickets yourself.
         $this->projects->addTicket(1, 11, 'Ticket 11', 10);

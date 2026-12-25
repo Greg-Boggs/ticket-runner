@@ -22,10 +22,10 @@ final readonly class NewTickets
 
     public function make(int $projectId): void
     {
-        foreach ($this->notes->all($projectId) as $note) {
+        while (null !== $note = $this->notes->all($projectId)[0] ?? null) {
             $repository = $this->projects->repository($projectId);
             $epic = 0 === $note['epic_number'] ? null : (int) $note['epic_number'];
-            $number = $this->gitHub->createIssue($repository, (string) $note['title'], (string) $note['body'], (string) $note['mark'], $epic);
+            $number = $this->gitHub->createIssue($repository, (string) $note['title'], (string) $note['body'], (string) $note['mark'], $epic, array_values(array_filter((array) json_decode((string) $note['blocked_by'], true), is_int(...))));
             $isEpic = NoteStore::EPIC === $note['kind'];
             if ($isEpic) {
                 $this->gitHub->addLabel($repository, $number, GitHub::EPIC);
@@ -36,7 +36,7 @@ final readonly class NewTickets
                 } elseif (null === $this->projects->findTicket($projectId, $number)) {
                     $this->projects->addTicket($projectId, $number, (string) $note['title'], $epic, NoteStore::DOCS === $note['kind']);
                 }
-                $this->notes->remove((int) $note['id']);
+                $this->notes->made($note, $number);
             });
         }
     }

@@ -15,7 +15,7 @@ The app decides what happens next. The LLM never does. An agent gets one job, do
 | 1. Plan and research | You and an agent, in a normal T3 chat | You paste or pick the plan in the app |
 | 2. Write the docs | Agent | The docs PR has passed its tests and AI review |
 | 3. Create epics | Agent writes them, app makes the issues | The epics exist as GitHub issues with the label `epic` |
-| 4. Create tickets, one job per epic | Agent | Every epic has its tickets |
+| 4. Create tickets, one job per epic | Agent writes them, app makes the issues | Every epic has its tickets |
 | 5. Do the ticket and open a PR | Agent | One branch and one PR exist |
 | 6. Wait for GitHub tests | App | Tests pass. If they fail, an agent fixes them and the app waits again |
 | 7. Review the PR | Agent, one review per PR | The review is posted on the PR |
@@ -157,6 +157,18 @@ One agent reads the docs on `main` and returns the epics. It creates nothing its
 
 The job belongs to the ticket for the docs, so its chat is on that ticket's page. If the agent fails or finds nothing to build, the project stops and says so. Go then starts a new agent.
 
+## Creating the tickets
+
+This happens for one epic after the other, before any code is written, and in the same way: an agent answers, and the app makes the issues. The agent gets the text of the epic as it is on GitHub now, the tickets that the earlier epics have, and the operating system and commands of this computer, so that it asks only for what can be checked here.
+
+The app checks the answer before it makes anything:
+
+- Every ticket has acceptance criteria.
+- A ticket waits only for tickets that come before it, in this epic or an earlier one. So they can never block each other in a circle.
+- There is at least one ticket. If an epic needs none, close it on GitHub, and the app passes over it.
+
+If anything is wrong, the project stops and says what. Each ticket becomes a sub-issue of its epic, and blockers become GitHub's own issue dependencies.
+
 ## What happens to a ticket
 
 | State | The app does | Next |
@@ -177,7 +189,7 @@ The job belongs to the ticket for the docs, so its chat is on that ticket's page
 | Step | Result |
 |---|---|
 | Create epics | The title and text of each epic, in build order |
-| Create tickets | List of issue numbers |
+| Create tickets | For each ticket: title, text, acceptance criteria, and which earlier tickets it waits for |
 | Write the docs, build | PR number, short summary, how to try it, anything left undone |
 | Fix tests | Fixed, or not caused by this PR, with a reason |
 | Review | List of findings, each with severity, file, and what is wrong. May be empty |

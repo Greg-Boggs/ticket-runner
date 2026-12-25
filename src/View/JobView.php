@@ -51,7 +51,7 @@ final readonly class JobView
 
         return new self(
             id: (int) $job['id'],
-            step: self::words((string) $job['step']),
+            step: self::words((string) $job['step']).(null === $job['epic'] ? '' : ' of epic #'.$job['epic']),
             attempt: (int) $job['attempt'],
             agent: (string) $job['agent'],
             model: (string) $job['model'],
@@ -59,7 +59,7 @@ final readonly class JobView
             prompt: (string) $job['prompt'],
             outcome: null === $job['outcome'] ? null : self::words((string) $job['outcome']),
             result: self::result($result),
-            answer: isset($result['findings']) || isset($result['answers']) || isset($result['epics'])
+            answer: isset($result['findings']) || isset($result['answers']) || isset($result['epics']) || isset($result['tickets'])
                 ? json_encode($result, \JSON_THROW_ON_ERROR | \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE)
                 : null,
             startedAt: $startedAt,
@@ -109,6 +109,9 @@ final readonly class JobView
         }
         if (\is_array($result['epics'] ?? null)) {
             $lines[] = 1 === \count($result['epics']) ? 'Wrote 1 epic.' : \sprintf('Wrote %d epics.', \count($result['epics']));
+        }
+        if (\is_array($result['tickets'] ?? null)) {
+            $lines[] = 1 === \count($result['tickets']) ? 'Wrote 1 ticket.' : \sprintf('Wrote %d tickets.', \count($result['tickets']));
         }
         if (\is_array($result['answers'] ?? null)) {
             $fixed = \count(array_filter($result['answers'], static fn (mixed $answer): bool => \is_array($answer) && true === ($answer['fixed'] ?? null)));
