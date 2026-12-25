@@ -147,6 +147,21 @@ final readonly class JobStore
     }
 
     /**
+     * What the last builder of each ticket in a project said, with the job's id as "job".
+     *
+     * @return array<int, array<mixed>> by the ticket's id
+     */
+    public function buildResults(int $projectId): array
+    {
+        $results = [];
+        foreach ($this->database->select("SELECT j.id, j.ticket_id, j.result FROM job j JOIN ticket t ON t.id = j.ticket_id WHERE t.project_id = :project AND j.step = 'build' AND j.result IS NOT NULL ORDER BY j.id", ['project' => $projectId]) as $row) {
+            $results[(int) $row['ticket_id']] = ['job' => (int) $row['id']] + (array) json_decode((string) $row['result'], true);
+        }
+
+        return $results;
+    }
+
+    /**
      * @param array<string, scalar|null> $values
      */
     private function changeOpenJob(string $sql, array $values): void

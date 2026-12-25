@@ -1,0 +1,19 @@
+<form class="go" data-part="go" action="{{ path('project_go', {project: project.id}) }}" method="post">
+    {% set now = bar.choice(bar.stopAt) %}
+    <input type="hidden" name="token" value="{{ bar.token }}">
+    <div class="choices">
+        <button id="go" name="action" value="{{ bar.isGoing ? 'pause' : 'go' }}"{{ bar.isOn ? '' : ' disabled' }}>{{ now.button }}</button>
+        {% if bar.isOn %}
+            <div class="until">
+                <label for="until">until</label>
+                <select id="until" name="until" aria-describedby="says">
+                    {% for choice in bar.choices %}
+                        <option value="{{ choice.stopAt.value }}" data-button="{{ choice.button }}" data-says="{{ choice.sentence }}"{{ choice.stopAt == bar.stopAt ? ' selected' }}>{{ choice.stopAt.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% if bar.isGoing %}<button id="change" class="quiet" name="action" value="change">Change where it stops</button>{% endif %}
+        {% endif %}
+    </div>
+    <p id="says">{{ now.sentence }}</p>
+</form>

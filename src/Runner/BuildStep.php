@@ -17,10 +17,11 @@ final readonly class BuildStep
     private const array RESULT = [
         'type' => 'object',
         'additionalProperties' => false,
-        'required' => ['pr', 'summary', 'undone'],
+        'required' => ['pr', 'summary', 'try', 'undone'],
         'properties' => [
             'pr' => ['type' => 'integer', 'description' => 'The number of the PR you opened, or 0 if you did not open one.'],
             'summary' => ['type' => 'string', 'description' => 'What changed, in a few sentences.'],
+            'try' => ['type' => 'string', 'description' => 'How the owner can try the change on their own computer: the commands to run or the pages to open, and what they should see. Empty if there is nothing to see.'],
             'undone' => ['type' => 'string', 'description' => 'Anything the ticket asks for that is not done, and why. Empty if nothing.'],
         ],
     ];

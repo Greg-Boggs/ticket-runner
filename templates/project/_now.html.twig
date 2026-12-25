@@ -30,25 +30,7 @@
         {% endfor %}
     </ul>
 {% endmacro %}
-<form class="go" data-part="go" action="{{ path('project_go', {project: project.id}) }}" method="post">
-    {% set now = bar.choice(bar.stopAt) %}
-    <input type="hidden" name="token" value="{{ bar.token }}">
-    <div class="choices">
-        <button id="go" name="action" value="{{ bar.isGoing ? 'pause' : 'go' }}"{{ bar.isOn ? '' : ' disabled' }}>{{ now.button }}</button>
-        {% if bar.isOn %}
-            <div class="until">
-                <label for="until">until</label>
-                <select id="until" name="until" aria-describedby="says">
-                    {% for choice in bar.choices %}
-                        <option value="{{ choice.stopAt.value }}" data-button="{{ choice.button }}" data-says="{{ choice.sentence }}"{{ choice.stopAt == bar.stopAt ? ' selected' }}>{{ choice.stopAt.label }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            {% if bar.isGoing %}<button id="change" class="quiet" name="action" value="change">Change where it stops</button>{% endif %}
-        {% endif %}
-    </div>
-    <p id="says">{{ now.sentence }}</p>
-</form>
+{{ include('project/_go.html.twig') }}
 <div data-part="tickets" data-say="{{ queue.now }}">
     {% if queue.isRunning and not bar.isGoing %}
         <p class="notice">Pausing. The current step is finished first, and nothing starts after it.</p>
@@ -60,6 +42,9 @@
             <p><strong>The queue stopped, because it could not go on.</strong></p>
             <ul>{% for problem in state.problems %}<li class="text">{{ problem }}</li>{% endfor %}</ul>
         </div>
+    {% endif %}
+    {% if stop and stop.isNow(state) %}
+        <p class="notice good">{{ {pr: 'A PR is ready for your review.', epic: 'The epic is complete.', project: 'The project is complete.'}[stop.kind.value] }} <a id="to-review" href="{{ path('review', {project: project.id}) }}">See what to look at</a></p>
     {% endif %}
     {% for epic in queue.epics %}
         {% set title %}{% if epic.number %}Epic {{ loop.index }} of {{ queue.epics|filter(e => e.number)|length }}: {% endif %}{{ epic.title }}{% endset %}

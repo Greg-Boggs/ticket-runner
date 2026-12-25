@@ -17,6 +17,7 @@ use App\Project\Project;
 use App\Project\Reorder;
 use App\Storage\GoStore;
 use App\Storage\ProjectStore;
+use App\Storage\ReviewStore;
 use App\View\QueueView;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -36,6 +37,7 @@ final class ProjectController extends AbstractController
         private readonly QueueView $queue,
         private readonly GoButton $go,
         private readonly GoStore $goStore,
+        private readonly ReviewStore $reviews,
     ) {
     }
 
@@ -171,7 +173,7 @@ final class ProjectController extends AbstractController
      */
     private function data(int $project): array
     {
-        return ['project' => $this->project($project), 'queue' => $this->queue->of($project), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'zone' => LocalTimeZone::get()];
+        return ['project' => $this->project($project), 'queue' => $this->queue->of($project), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'stop' => $this->reviews->find($project), 'zone' => LocalTimeZone::get()];
     }
 
     /**

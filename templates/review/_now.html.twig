@@ -1,0 +1,95 @@
+{% import _self as show %}
+{% macro name(project, ticket) %}<a href="{{ path('ticket', {project: project.id, number: ticket.number}) }}">#{{ ticket.number }} {{ ticket.title }}</a>{% endmacro %}
+{% macro links(project, ticket) %}
+    {% set github = 'https://github.com/' ~ project.repository.name %}
+    <ul class="links">
+        {% if ticket.prNumber %}
+            <li><a href="{{ github }}/pull/{{ ticket.prNumber }}/files">See what changed<span class="unseen"> in PR #{{ ticket.prNumber }}</span></a></li>
+            <li><a href="{{ github }}/pull/{{ ticket.prNumber }}">PR #{{ ticket.prNumber }}</a></li>
+        {% endif %}
+        {% if ticket.chat %}<li><a href="{{ path('ticket_thread', {project: project.id, number: ticket.number, job: ticket.chat}) }}">Open chat<span class="unseen"> of #{{ ticket.number }}</span></a></li>{% endif %}
+    </ul>
+{% endmacro %}
+{% macro ticket(project, ticket) %}
+    <li>
+        <h3>{{ _self.name(project, ticket) }}</h3>
+        <p class="text">{{ ticket.summary }}</p>
+        {% if ticket.try %}<p class="text"><strong>Try it:</strong> {{ ticket.try }}</p>{% endif %}
+        {{ _self.links(project, ticket) }}
+    </li>
+{% endmacro %}
+{% macro worth(project, review) %}
+    {% set tickets = [] %}
+    {% for epic in review.epics %}{% set tickets = tickets|merge(epic.tickets) %}{% endfor %}
+    {% set findings = tickets|merge(review.skipped)|filter(t => t.findings) %}
+    {% set undone = tickets|filter(t => t.undone) %}
+    <h2>Worth a look</h2>
+    {% if review.skipped %}
+        <h3>Skipped tickets</h3>
+        <ul id="skipped">{% for ticket in review.skipped %}<li>{{ _self.name(project, ticket) }} <p class="text">{{ ticket.why }}</p></li>{% endfor %}</ul>
+    {% endif %}
+    {% if undone %}
+        <h3>Left undone</h3>
+        <ul id="undone">{% for ticket in undone %}<li>{{ _self.name(project, ticket) }} <p class="text">{{ ticket.undone }}</p></li>{% endfor %}</ul>
+    {% endif %}
+    {% if findings %}
+        <h3>Review findings that were not fixed</h3>
+        <ul id="declined" class="findings">
+            {% for ticket in findings %}{% for finding in ticket.findings %}
+                <li>
+                    <p class="text"><strong>{{ finding.severity|capitalize }}</strong>, <code>{{ finding.file }}</code>: {{ finding.problem }}</p>
+                    <p class="text">{{ finding.fixed is null ? 'The agent never answered this one.' : 'Why not: ' ~ (finding.reason ?: 'the agent gave no reason.') }}</p>
+                    <p>{{ _self.name(project, ticket) }}</p>
+                </li>
+            {% endfor %}{% endfor %}
+        </ul>
+    {% endif %}
+    {% if not review.skipped and not undone and not findings %}<p>Nothing was skipped or left undone, and every review finding was fixed.</p>{% endif %}
+{% endmacro %}
+{{ include('project/_go.html.twig') }}
+{% if review is null %}
+    <div data-part="review" data-say="Nothing to review yet">
+        <h1>Nothing to review yet</h1>
+        <p>This page fills in when Go reaches its stopping point.</p>
+    </div>
+{% else %}
+    {% set stop = review.stop %}
+    {% set is_pr = stop.kind.value == 'pr' %}
+    <div data-part="review" data-say="{{ review.title }}">
+        <h1>{{ review.title }}</h1>
+        {% if not stop.isNow(state) %}<p class="notice">You have pressed Go since. This is from the last time it stopped for you, <time datetime="{{ stop.at|date('c', 'UTC') }}">{{ stop.at|date('M j, H:i', zone) }}</time>.</p>{% endif %}
+        <p>{{ review.about }}</p>
+        <p id="tests"{% if stop.tests.value|default == 'failed' %} class="problem"{% endif %}>
+            {{- {passed: 'Tests passed', failed: 'Tests failed', pending: 'Tests are still running', none: 'No tests have run'}[stop.tests.value|default('')] ?? 'GitHub has not said yet whether tests passed' }} on {% if not is_pr %}the main branch at {% endif %}commit <a href="https://github.com/{{ project.repository.name }}/commit/{{ stop.commit }}"><code>{{ stop.commit|slice(0, 7) }}</code></a>.
+            {%- if is_pr and stop.isNow(state) %} Go merges this commit and nothing newer.{% endif -%}
+        </p>
+        {% if is_pr %}
+            {% for ticket in (review.epics|first).tickets|default([]) %}
+                <p>For {{ show.name(project, ticket) }}, now {{ ticket.state }}.</p>
+                {{ show.links(project, ticket) }}
+                <h2>What changed</h2>
+                <p class="text">{{ ticket.summary }}</p>
+                <h2>Try it yourself</h2>
+                <p class="text">{{ ticket.try ?: 'The agent did not say how to try it.' }}</p>
+                <p>To get this code, run <code>gh pr checkout {{ ticket.prNumber }} --detach</code> in the project’s folder.</p>
+            {% endfor %}
+            {{ show.worth(project, review) }}
+        {% else %}
+            {{ show.worth(project, review) }}
+            <h2>What changed, and how to try it</h2>
+            <p>All of this is on the main branch, so pull it first.</p>
+            {% for epic in review.epics %}
+                {% if stop.kind.value == 'project' %}
+                    <details class="epic" id="review-{{ epic.number }}">
+                        <summary><h3>{{ epic.title }}</h3> <span class="dim">{{ epic.tickets|length }} {{ epic.tickets|length == 1 ? 'ticket' : 'tickets' }}</span></summary>
+                        <ul class="rows">{% for ticket in epic.tickets %}{{ show.ticket(project, ticket) }}{% endfor %}</ul>
+                    </details>
+                {% else %}
+                    <ul class="rows">{% for ticket in epic.tickets %}{{ show.ticket(project, ticket) }}{% endfor %}</ul>
+                {% endif %}
+            {% else %}
+                <p>Nothing was merged.</p>
+            {% endfor %}
+        {% endif %}
+    </div>
+{% endif %}
