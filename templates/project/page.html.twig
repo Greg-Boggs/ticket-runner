@@ -1,0 +1,22 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ project.name }}{% endblock %}
+
+{% block body %}
+    <h1>{{ project.name }}</h1>
+    <p class="dim"><a href="https://github.com/{{ project.repository.name }}">{{ project.repository.name }}</a>, as {{ project.repository.account }}</p>
+    {% for epic in epics %}
+        <h2>{{ epic.title }}</h2>
+        <ul class="rows">
+            {% for ticket in epic.tickets %}
+                <li>
+                    <a href="{{ path('ticket', {project: project.id, number: ticket.number}) }}">#{{ ticket.number }} {{ ticket.title }}</a>
+                    <span class="dim">{{ ticket.state|replace({'_': ' '})|capitalize }}</span>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>No tickets chosen yet, so there is nothing to work on.</p>
+    {% endfor %}
+    <p><a class="button" href="{{ path('project_choose', {project: project.id}) }}">Choose tickets</a></p>
+{% endblock %}

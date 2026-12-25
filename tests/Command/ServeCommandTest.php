@@ -37,7 +37,7 @@ final class ServeCommandTest extends TestCase
                 usleep(100_000);
                 $page = @file_get_contents('http://127.0.0.1:'.$port.'/');
             }
-            self::assertStringContainsString('No tickets yet.', (string) $page);
+            self::assertStringContainsString('No projects yet.', (string) $page);
             self::assertFileExists($this->folder.'/ticket-runner.sqlite');
 
             // 127.0.0.2 is this computer too, but another address. A server on every address would answer there.

@@ -1,0 +1,136 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controller;
+
+use App\GitHub\GitHub;
+use App\GitHub\GitHubException;
+use App\Project\InvalidProject;
+use App\Project\NewProject;
+use App\Project\Project;
+use App\Storage\ProjectStore;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\Routing\Attribute\Route;
+
+/**
+ * Adds projects, and chooses which of their tickets to work on.
+ */
+#[Route('/projects', name: 'project')]
+final class ProjectController extends AbstractController
+{
+    public function __construct(
+        private readonly ProjectStore $projects,
+        private readonly GitHub $gitHub,
+    ) {
+    }
+
+    #[Route('/new', name: '_new', methods: ['GET', 'POST'])]
+    public function new(Request $request, NewProject $new): Response
+    {
+        $values = array_map(static fn (string $name): string => $request->request->getString($name), ['name' => 'name', 'repository' => 'repository', 'folder' => 'folder', 'account' => 'account']);
+        $allowNoTests = $request->request->getBoolean('allow_no_tests');
+        $problems = [];
+        if ($request->isMethod('POST')) {
+            try {
+                $id = $new->add($values['name'], $values['repository'], $values['folder'], $values['account'], $allowNoTests);
+
+                return $this->redirectToRoute('project_choose', ['project' => $id], Response::HTTP_SEE_OTHER);
+            } catch (InvalidProject $e) {
+                $problems = $e->problems;
+            }
+        }
+        $accounts = [];
+        try {
+            $accounts = $this->gitHub->accounts();
+            $signedOut = [] === $accounts ? 'gh is not signed in to GitHub. Run: gh auth login' : null;
+        } catch (GitHubException $e) {
+            $signedOut = $e->getMessage();
+        }
+
+        return $this->render('project/new.html.twig', [
+            'values' => $values,
+            'allowNoTests' => $allowNoTests,
+            'problems' => $problems,
+            'accounts' => $accounts,
+            'signedOut' => $signedOut,
+        ], new Response(status: [] === $problems ? 200 : 422));
+    }
+
+    #[Route('/{project<\d+>}', name: '', methods: ['GET'])]
+    public function page(int $project): Response
+    {
+        return $this->render('project/page.html.twig', ['project' => $this->project($project), 'epics' => $this->chosen($project)]);
+    }
+
+    #[Route('/{project<\d+>}/tickets', name: '_choose', methods: ['GET', 'POST'])]
+    public function choose(int $project, Request $request): Response
+    {
+        $found = $this->project($project);
+        $epics = [];
+        $problem = null;
+        try {
+            // Asked again when saving, so a ticket that was closed in the meantime is not added.
+            $epics = $this->gitHub->epics($found->repository);
+        } catch (GitHubException $e) {
+            $problem = $e->getMessage();
+        }
+        if ($request->isMethod('POST') && null === $problem) {
+            // It is the last field. Without it the form did not arrive whole, and tickets would seem to be unticked.
+            $shown = $request->request->getString('shown') ?: throw new BadRequestHttpException('The list of tickets did not arrive whole.');
+            $this->projects->choose($project, $epics, self::numbers(explode(',', $shown)), self::numbers($request->request->all('tickets')));
+
+            return $this->redirectToRoute('project', ['project' => $project], Response::HTTP_SEE_OTHER);
+        }
+
+        $chosen = array_column($this->projects->tickets($project), null, 'number');
+        $gone = $chosen;
+        foreach ($epics as $epic) {
+            foreach ($epic->tickets as $ticket) {
+                unset($gone[$ticket->number]);
+            }
+        }
+
+        return $this->render('project/choose.html.twig', [
+            'project' => $found,
+            'epics' => $epics,
+            'chosen' => $chosen,
+            // Chosen before, but closed since, or no longer under an open epic.
+            'gone' => array_filter($gone, static fn (array $row): bool => 1 !== $row['started']),
+            'problem' => $problem,
+        ], new Response(status: null === $problem ? 200 : 502));
+    }
+
+    private function project(int $id): Project
+    {
+        return $this->projects->find($id) ?? throw $this->createNotFoundException();
+    }
+
+    /**
+     * @return list<array{title: string, tickets: list<array<string, scalar|null>>}>
+     */
+    private function chosen(int $project): array
+    {
+        $epics = [];
+        foreach ($this->projects->tickets($project) as $row) {
+            $number = (int) $row['epic_number'];
+            $epics[$number] ??= ['title' => 0 === $number ? 'No epic' : trim(\sprintf('#%d %s', $number, $row['epic_title'])), 'tickets' => []];
+            $epics[$number]['tickets'][] = $row;
+        }
+
+        return array_values($epics);
+    }
+
+    /**
+     * @param array<mixed> $values
+     *
+     * @return list<int>
+     */
+    private static function numbers(array $values): array
+    {
+        return array_values(array_map(intval(...), array_filter($values, static fn (mixed $value): bool => \is_string($value) && ctype_digit($value))));
+    }
+}

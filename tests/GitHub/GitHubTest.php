@@ -6,6 +6,7 @@ namespace App\Tests\GitHub;
 
 use App\GitHub\Checks;
 use App\GitHub\CheckState;
+use App\GitHub\Epic;
 use App\GitHub\FailedCheck;
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
@@ -13,6 +14,7 @@ use App\GitHub\Issue;
 use App\GitHub\MergeResult;
 use App\GitHub\PullRequestState;
 use App\GitHub\Repository;
+use App\GitHub\SubIssue;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
@@ -58,6 +60,31 @@ final class GitHubTest extends TestCase
 
         $this->expectException(GitHubException::class);
         $this->github()->issue(self::repository(), 16);
+    }
+
+    public function testEpicsWithTheirOpenTickets(): void
+    {
+        $issue = static fn (int $number, array $more = []): array => $more + [
+            'number' => $number, 'title' => 'Ticket '.$number, 'state' => 'OPEN', 'author' => null, 'repository' => ['nameWithOwner' => 'Example/shop'],
+            'labels' => ['nodes' => []], 'blockedBy' => ['totalCount' => 0, 'nodes' => []],
+        ];
+        $page = static fn (int $number, array $nodes): array => ['data' => ['repository' => ['nameWithOwner' => 'Example/shop', 'issues' => ['nodes' => [
+            ['number' => $number, 'title' => 'Epic '.$number, 'subIssues' => ['totalCount' => \count($nodes), 'nodes' => $nodes]],
+        ]]]]];
+        $this->script(['out' => [
+            $page(1, [
+                $issue(3, ['blockedBy' => ['totalCount' => 3, 'nodes' => [['number' => 2, 'state' => 'CLOSED', 'repository' => ['nameWithOwner' => 'Example/shop']], ['number' => 9, 'state' => 'OPEN', 'repository' => ['nameWithOwner' => 'Example/shop']], null]]]),
+                $issue(4, ['state' => 'CLOSED']),
+                $issue(5, ['repository' => ['nameWithOwner' => 'other/repo']]),
+                $issue(6, ['labels' => ['nodes' => [['name' => 'epic']]]]),
+            ]),
+            $page(6, [$issue(7, ['author' => ['login' => 'someone']])]),
+        ]]);
+
+        self::assertEquals([
+            new Epic(1, 'Epic 1', [new SubIssue(3, 'Ticket 3', null, ['#9', 'an issue that GitHub did not show'])]),
+            new Epic(6, 'Epic 6', [new SubIssue(7, 'Ticket 7', 'someone')]),
+        ], $this->github()->epics(new Repository('example/shop', 'home')));
     }
 
     public function testEveryCallUsesTheProjectsAccount(): void

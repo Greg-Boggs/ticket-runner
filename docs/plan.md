@@ -189,7 +189,7 @@ T3 resumes interrupted threads by itself. The app therefore watches a running th
 
 **Leftover worktrees.** Each ticket creates one, and they pile up. The app deletes a worktree after its ticket merges. It only touches worktrees it created, and never one with unsaved changes.
 
-**Security.** The app can start agents with full access to your computer. It listens only on `127.0.0.1`, and it uses Symfony's form tokens so another website cannot press Go for you. It runs only the issues you select. Anyone can write an issue on a public repository, and agents read issue text as instructions.
+**Security.** The app can start agents with full access to your computer. It listens only on `127.0.0.1`, and it refuses any form that the browser says came from another website, so none of them can press Go for you. It runs only the issues you select. Anyone can write an issue on a public repository, and agents read issue text as instructions.
 
 ## First version
 

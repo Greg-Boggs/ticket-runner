@@ -22,7 +22,7 @@ final class RestartTest extends TestCase
     {
         $this->folder = sys_get_temp_dir().'/ticket-runner-test-'.bin2hex(random_bytes(6));
         mkdir($this->folder);
-        $this->shell('git init -q -b main server && cd server && git config user.email a@example.com && git config user.name A && git commit -q --allow-empty -m one && cd .. && git clone -q server shop');
+        $this->shell('git init -q -b main server && cd server && git config user.email a@example.com && git config user.name A && git commit -q --allow-empty -m one && cd .. && mkdir example && ln -s ../server example/shop.git && git clone -q example/shop.git shop && git -C shop remote set-url origin "$PWD/example/shop.git"');
         file_put_contents($this->folder.'/world.json', '{"threads":{},"pr":null,"issue":"OPEN","conflict":true,"broken":"","posts":[],"did":{},"killed":[]}');
         self::assertSame(0, $this->app(['project:add', 'Shop', 'example/shop', $this->folder.'/shop', 'someone'])->getExitCode());
         foreach (['build', 'review'] as $step) {
