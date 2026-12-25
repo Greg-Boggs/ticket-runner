@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 namespace App\Tests\Storage;
 
+use App\Go\StopAt;
+use App\Runner\AgentStep;
+use App\Runner\StepSetting;
 use App\Storage\Database;
 use App\Storage\DataFolder;
+use App\Storage\GoStore;
 use App\Storage\JobStore;
 use App\Storage\ProjectStore;
+use App\Storage\StepSettingStore;
+use App\T3\AgentChoice;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Filesystem;
@@ -120,6 +126,49 @@ final class DatabaseTest extends TestCase
 
         $this->expectExceptionMessage('newer version of Ticket Runner');
         $this->database()->select('SELECT 1');
+    }
+
+    /**
+     * Everything that a half finished project has, written by the version of migration 19 and read by this one.
+     */
+    public function testAnUpgradeInTheMiddleOfAProject(): void
+    {
+        $old = $this->folder.'-old';
+        new Filesystem()->mkdir($old);
+        foreach (glob(self::MIGRATIONS.'/*.sql') ?: [] as $file) {
+            if ((int) basename($file) <= 19) {
+                copy($file, $old.'/'.basename($file));
+            }
+        }
+        $before = $this->database($old);
+        $ticket = $this->ticket($before);
+        $projects = new ProjectStore($before, new MockClock());
+        $projects->addTicket(1, 6, 'Another', null);
+        new GoStore($before)->go(1, StopAt::Project, null);
+        $settings = new StepSettingStore($before);
+        $settings->save(1, AgentStep::Build, new StepSetting(new AgentChoice('codex', 'some-model')));
+        $settings->savePrompt(1, AgentStep::Build, 'My own prompt');
+        $before->insert('template', ['step' => 'build', 'agent' => 'codex', 'model' => 'some-model', 'options' => '{}']);
+        $job = new JobStore($before, new MockClock())->start($ticket, 'build', 1, 'Do it.', 'codex', 'some-model', null);
+        $tables = array_column($before->select("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"), 'name');
+        $read = static fn (Database $database): array => array_map(static fn (mixed $table): array => $database->select('SELECT * FROM '.$table), $tables);
+        $rows = $read($before);
+        unset($before, $projects, $settings);
+
+        $after = $this->database();
+        self::assertSame($rows, $read($after));
+        self::assertTrue(new GoStore($after)->get(1)->going);
+        self::assertSame('My own prompt', new StepSettingStore($after)->prompt(1, AgentStep::Build));
+        self::assertSame('Do it.', new JobStore($after, new MockClock())->get($job)['prompt']);
+
+        $copy = $this->folder.'/ticket-runner.sqlite.before-020';
+        self::assertSame(0600, fileperms($copy) & 0777);
+        // The version that wrote it can still read it.
+        rename($copy, $this->folder.'/ticket-runner.sqlite');
+        @unlink($this->folder.'/ticket-runner.sqlite-wal');
+        @unlink($this->folder.'/ticket-runner.sqlite-shm');
+        self::assertSame($rows, $read($this->database($old)));
+        new Filesystem()->remove($old);
     }
 
     public function testAFailedUpgradeLeavesTheFileAsItWas(): void

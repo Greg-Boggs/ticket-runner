@@ -12,6 +12,9 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 final class Database
 {
     private ?\PDO $pdo = null;
+    /** How many copies from before an upgrade to keep. */
+    private const int COPIES = 3;
+
     private bool $inTransaction = false;
 
     public function __construct(
@@ -24,6 +27,14 @@ final class Database
     public function file(): string
     {
         return $this->folder->path().'/ticket-runner.sqlite';
+    }
+
+    /**
+     * Opens the file, and upgrades it if an older version of the app wrote it. This also happens at the first query.
+     */
+    public function prepare(): void
+    {
+        $this->pdo();
     }
 
     /**
@@ -155,8 +166,12 @@ final class Database
         ksort($steps);
         $latest = array_key_last($steps) ?? 0;
 
-        if (self::version($pdo) === $latest) {
+        $before = self::version($pdo);
+        if ($before === $latest) {
             return;
+        }
+        if ($before > 0 && $before < $latest) {
+            $this->copy($pdo, $before);
         }
         self::locked($pdo, static function () use ($pdo, $steps, $latest): void {
             // Read again under the lock, because the web server and the runner can start together.
@@ -171,6 +186,25 @@ final class Database
                 }
             }
         });
+    }
+
+    /**
+     * An upgrade that fails changes nothing. The copy is for one that works, but that you want to go back from.
+     */
+    private function copy(\PDO $pdo, int $version): void
+    {
+        $new = $this->file().'.new';
+        @unlink($new);
+        touch($new);
+        chmod($new, 0600);
+        $pdo->prepare('VACUUM INTO ?')->execute([$new]);
+        rename($new, \sprintf('%s.before-%03d', $this->file(), $version + 1));
+
+        $copies = glob($this->file().'.before-*') ?: [];
+        sort($copies);
+        foreach (\array_slice($copies, 0, -self::COPIES) as $old) {
+            unlink($old);
+        }
     }
 
     private static function version(\PDO $pdo): int

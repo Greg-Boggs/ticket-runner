@@ -64,6 +64,16 @@ kill -INT $server
 wait $server || fail 'it does not stop cleanly'
 ! cat /proc/[0-9]*/comm 2> /dev/null | grep -q '^ticket-runner' || fail 'a process is left'
 
+# A stand-in for a newer program shows that this one can replace itself.
+mkdir -p "$HOME/newer/v99.0.0"
+(
+    cd "$HOME/newer/v99.0.0"
+    printf '#!/bin/sh\n[ "$1" != --version ] || echo Ticket Runner 99.0.0\n' > ticket-runner-linux-x86_64
+    sha256sum ticket-runner-linux-x86_64 > ticket-runner-linux-x86_64.sha256
+)
+TICKET_RUNNER_DOWNLOADS="file://$HOME/newer" ticket-runner update v99.0.0 || fail 'it cannot update itself'
+[ "$(ticket-runner --version)" = 'Ticket Runner 99.0.0' ] || fail 'the update did not replace the program'
+
 PATH="$HOME/stub:$PATH" sh /install.sh --uninstall
 [ ! -e "$HOME/.local/bin/ticket-runner" ] && [ -f "$HOME/.local/share/ticket-runner/ticket-runner.sqlite" ] || fail 'uninstalling is wrong'
 echo "Ticket Runner $VERSION works."

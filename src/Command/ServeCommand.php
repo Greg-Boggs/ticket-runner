@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Command;
 
+use App\Storage\Database;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Option;
 use Symfony\Component\Console\Command\Command;
@@ -17,6 +18,7 @@ final readonly class ServeCommand
 
     public function __construct(
         private RunningCopy $copy,
+        private Database $database,
         #[Autowire('%kernel.project_dir%/public')]
         private string $public,
         #[Autowire('%kernel.project_dir%/bin/console')]
@@ -42,6 +44,15 @@ final readonly class ServeCommand
             return Command::SUCCESS;
         }
         $this->copy->stopLeftovers();
+        try {
+            // Better to say here what is wrong with your data than on every page.
+            $this->database->prepare();
+        } catch (\RuntimeException $e) {
+            $this->copy->end();
+            $io->error($e->getMessage());
+
+            return Command::FAILURE;
+        }
 
         $free = $this->freePort($port);
         if (null === $free) {

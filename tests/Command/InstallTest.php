@@ -6,6 +6,7 @@ namespace App\Tests\Command;
 
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
 /**
@@ -64,6 +65,53 @@ final class InstallTest extends TestCase
         self::assertStringContainsString('Is there such a version?', $this->failToInstall('v4.0.0'));
     }
 
+    public function testAnUpdateUpgradesTheDataFirst(): void
+    {
+        $this->install('--version', 'v1.0.0');
+        $data = $this->home.'/.local/share/ticket-runner/ticket-runner.sqlite';
+        $this->files->dumpFile($data, 'old');
+        $this->files->dumpFile($this->home.'/.cache/ticket-runner/old/app', 'x');
+        $this->files->dumpFile(\dirname($data).'/runner.lock', '');
+
+        $program = "#!/bin/sh\nif [ \"$1\" = data:upgrade ]; then\n    %s\nelse\n    echo Ticket Runner 2.0.0\nfi\n";
+        $this->release('v2.0.0', \sprintf($program, 'echo No such column. >&2; exit 1'));
+        self::assertStringContainsString("No such column.\nYour data could not be upgraded", $this->failToInstall('v2.0.0'));
+
+        $this->release('v2.0.0', \sprintf($program, "printf new > '$data'"));
+        $lock = fopen(\dirname($data).'/runner.lock', 'r');
+        self::assertIsResource($lock);
+        flock($lock, \LOCK_EX);
+        self::assertStringContainsString('is working on a ticket', $this->failToInstall('v2.0.0'));
+        self::assertStringEqualsFile($data, 'old');
+        fclose($lock);
+
+        $update = $this->install('--version', 'v2.0.0');
+        self::assertStringContainsString('Installed Ticket Runner 2.0.0', $update->getOutput());
+        self::assertStringEqualsFile($data, 'new');
+        self::assertFileDoesNotExist($this->home.'/.cache/ticket-runner');
+    }
+
+    public function testTheLatestVersion(): void
+    {
+        $this->install('--version', 'v1.0.0');
+        // Stands in for the answer of GitHub.
+        $curl = "#!/bin/sh\ncase \"$*\" in\n    *api.github.com*) while [ \"$1\" != -o ]; do shift; done; printf '{\\n  \"tag_name\": \"%s\",\\n}' > \"$2\" ;;\n    *) exec {$this->curl()} \"$@\" ;;\nesac\n";
+        foreach (['v0.9.0', 'v1.0.0-beta.2', 'v1.0.0'] as $latest) {
+            $this->files->dumpFile($this->folder.'/bin/curl', str_replace('%s', $latest, $curl));
+            chmod($this->folder.'/bin/curl', 0755);
+            self::assertSame("You have the latest version, 1.0.0.\n", $this->install()->getOutput());
+        }
+        $this->release('v1.0.10', "#!/bin/sh\necho Ticket Runner 1.0.10\n");
+        $this->files->dumpFile($this->folder.'/bin/curl', str_replace('%s', 'v1.0.10', $curl));
+        self::assertStringContainsString('Installed Ticket Runner 1.0.10', $this->install()->getOutput());
+
+        $this->release('v2.0.0-beta.1', "#!/bin/sh\necho Ticket Runner 2.0.0-beta.1\n");
+        $this->release('v2.0.0', "#!/bin/sh\necho Ticket Runner 2.0.0\n");
+        $this->install('--version', 'v2.0.0-beta.1');
+        $this->files->dumpFile($this->folder.'/bin/curl', str_replace('%s', 'v2.0.0', $curl));
+        self::assertStringContainsString('Installed Ticket Runner 2.0.0 ', $this->install()->getOutput());
+    }
+
     public function testUninstallingKeepsYourData(): void
     {
         $this->install('--version', 'v1.0.0');
@@ -120,6 +168,11 @@ final class InstallTest extends TestCase
         self::assertSame(1, $failed->getExitCode());
         self::assertStringContainsString('No bus.', $failed->getOutput().$failed->getErrorOutput());
         self::assertFileDoesNotExist($this->unit());
+    }
+
+    private function curl(): string
+    {
+        return (string) new ExecutableFinder()->find('curl');
     }
 
     private function release(string $version, string $program): void

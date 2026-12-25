@@ -123,6 +123,16 @@ final class ServeCommandTest extends TestCase
         self::assertSame([], $this->processes());
     }
 
+    public function testDataFromANewerVersionIsRefusedWithAReason(): void
+    {
+        mkdir($this->folder);
+        new \PDO('sqlite:'.$this->folder.'/ticket-runner.sqlite')->exec('PRAGMA user_version = 9999');
+        $server = $this->serve($this->freePort());
+        self::assertSame(1, $server->wait());
+        self::assertStringContainsString('saved by a newer version', $server->getOutput().$server->getErrorOutput());
+        self::assertSame([], $this->processes());
+    }
+
     public function testWithoutAChosenPortItTakesTheNextFreeOne(): void
     {
         // It may be in use already, which is as good.
