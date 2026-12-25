@@ -105,6 +105,20 @@ final readonly class JobStore
     }
 
     /**
+     * The last job of every other ticket, if its agent could still be at work: the app gave up on it, or never heard back.
+     *
+     * @return list<array<string, scalar|null>>
+     */
+    public function unsettled(int $ticketId): array
+    {
+        return $this->database->select(
+            "SELECT * FROM job WHERE ticket_id <> :ticket AND id IN (SELECT MAX(id) FROM job GROUP BY ticket_id)
+                AND (outcome IS NULL OR outcome IN ('timed_out', 'asked_question', 'usage_limit')) ORDER BY id",
+            ['ticket' => $ticketId],
+        );
+    }
+
+    /**
      * @param array<string, scalar|null> $values
      */
     private function changeOpenJob(string $sql, array $values): void

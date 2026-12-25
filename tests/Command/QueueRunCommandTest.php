@@ -1,0 +1,216 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Command;
+
+use App\Runner\AgentStep;
+use App\Runner\Happening;
+use App\Runner\StepSetting;
+use App\Storage\Database;
+use App\Storage\DataFolder;
+use App\Storage\JobStore;
+use App\Storage\ProjectStore;
+use App\Storage\StepSettingStore;
+use App\Storage\TicketStore;
+use App\T3\AgentChoice;
+use App\Ticket\StuckReason;
+use App\Ticket\TicketEvent;
+use App\Ticket\TicketProgress;
+use App\Ticket\TicketState;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Process;
+
+final class QueueRunCommandTest extends KernelTestCase
+{
+    private string $folder;
+    private Database $database;
+    private ProjectStore $projects;
+    private TicketStore $tickets;
+    private int $project;
+
+    protected function setUp(): void
+    {
+        $this->folder = sys_get_temp_dir().'/ticket-runner-test-'.bin2hex(random_bytes(6));
+        mkdir($this->folder);
+        $_ENV['TICKET_RUNNER_DATA'] = $_SERVER['TICKET_RUNNER_DATA'] = $this->folder.'/data';
+        $_ENV['T3_COMMAND'] = $_SERVER['T3_COMMAND'] = __DIR__.'/../Fake/t3';
+        $_ENV['GH_COMMAND'] = $_SERVER['GH_COMMAND'] = __DIR__.'/../Fake/gh';
+        $_ENV['FAKE_T3'] = $this->folder.'/t3';
+        $_ENV['FAKE_GH'] = $this->folder.'/gh';
+        $_ENV['FAKE_GH_ACCOUNTS'] = '{"someone":"token"}';
+        $this->fake('t3');
+        $this->fake('gh');
+        $this->shell('git init -q -b main server && cd server && git config user.email a@example.com && git config user.name A && git commit -q --allow-empty -m one && cd .. && git clone -q server shop');
+        $clock = new MockClock('2027-01-01');
+        $this->database = new Database(new DataFolder($this->folder.'/data'), __DIR__.'/../../migrations');
+        $this->projects = new ProjectStore($this->database, $clock);
+        $this->tickets = new TicketStore($this->database, $clock);
+        $this->project = $this->projects->add('Shop', 'example/shop', $this->folder.'/shop', 'someone');
+        (new StepSettingStore($this->database))->save($this->project, AgentStep::Build, new StepSetting(new AgentChoice('codex', 'some-model', []), 30));
+    }
+
+    protected function tearDown(): void
+    {
+        parent::tearDown();
+        foreach (['TICKET_RUNNER_DATA', 'T3_COMMAND', 'GH_COMMAND', 'FAKE_T3', 'FAKE_GH', 'FAKE_GH_ACCOUNTS'] as $name) {
+            unset($_ENV[$name], $_SERVER[$name]);
+        }
+        (new Filesystem())->remove($this->folder);
+    }
+
+    public function testItFinishesWhatWasStartedAndBuildsTheNextTicketOnTopOfIt(): void
+    {
+        // #5 comes first in the queue, but #7 has been started. #6 is still blocked, so #5 is next.
+        $this->ticket(6, epic: 1);
+        $this->ticket(5, epic: 2);
+        $seven = $this->ticket(7, epic: 3);
+        $pr = ['number' => 70, 'state' => 'OPEN', 'url' => 'https://pr', 'mergeable' => 'MERGEABLE', 'isCrossRepository' => false];
+        $this->shell('git -C server branch ticket/7');
+        $commit = trim($this->shell('git -C server rev-parse ticket/7'));
+        $this->database->run("UPDATE ticket SET state = 'merging', pr_number = 70, tested_commit = :commit WHERE id = :id", ['commit' => $commit, 'id' => $seven]);
+        $this->fake(
+            'gh',
+            ['out' => [['headRefOid' => $commit] + $pr]],
+            ['run' => \sprintf('git -C %s commit -q --allow-empty -m "Merge #7"', escapeshellarg($this->folder.'/server'))],
+            ['out' => ['headRefOid' => $commit, 'state' => 'MERGED'] + $pr],
+            self::issue(7, open: false),
+            self::issue(6, [5]),
+            self::issue(5),
+            self::issue(5),
+            ['out' => []],
+            self::issue(5),
+            ['out' => ['defaultBranchRef' => ['name' => 'main']]],
+            ['out' => []],
+        );
+        $this->fake('t3', ['out' => ['threadId' => 'mcp:1', 'status' => 'completed', 'reply' => '', 'error' => null, 'output' => ['pr' => 0, 'summary' => '', 'undone' => '']]]);
+
+        $said = $this->queue(Command::FAILURE, true);
+
+        self::assertStringContainsString('#5 is stuck: pr missing.', $said);
+        self::assertSame(['7 done', '5 building', '5 stuck'], array_map(
+            static fn (array $row): string => $row['number'].' '.$row['state'],
+            $this->database->select('SELECT t.number, h.state FROM history h JOIN ticket t ON t.id = h.ticket_id ORDER BY h.id'),
+        ));
+        $merged = trim($this->shell('git -C server rev-parse main'));
+        self::assertNotSame($commit, $merged);
+        self::assertStringContainsString('"--worktree","'.$merged.'"', (string) file_get_contents($this->folder.'/t3.calls'), 'The second ticket starts from the merge of the first.');
+    }
+
+    public function testAPullRequestThatIsReadyStopsTheQueue(): void
+    {
+        $this->ticket(5);
+        $this->ticket(6);
+        $this->database->run("UPDATE ticket SET state = 'ready_for_you', pr_number = 60 WHERE number = 6");
+        self::assertStringContainsString('#6 is ready for you. Look at PR #60, then merge it with: ticket:run 1 6 --merge', $this->queue(Command::SUCCESS));
+    }
+
+    public function testItSaysWhatKeepsTheTicketsFromStarting(): void
+    {
+        foreach ([1 => 'waiting', 2 => 'waiting', 3 => 'waiting', 4 => 'waiting', 5 => 'stuck', 6 => 'waiting', 7 => 'skipped', 8 => 'done'] as $number => $state) {
+            $this->ticket($number);
+            $this->database->run('UPDATE ticket SET state = :state WHERE number = :number', ['state' => $state, 'number' => $number]);
+        }
+        $this->fake('gh', self::issue(1, [2]), self::issue(2, [3]), self::issue(3, [1]), self::issue(4, [5, 7, 99, 1]), self::issue(6, open: false));
+
+        $said = $this->queue(Command::FAILURE);
+
+        self::assertStringContainsString('#1 is blocked by #2, which is blocked by #3, which is blocked by #1. That is a circle', $said);
+        self::assertStringContainsString('#4 is blocked by #5 (stuck) and #7 (skipped) and #99 (not chosen for this project) and #1.', $said);
+        self::assertStringContainsString('#5 is stuck.', $said);
+        self::assertStringContainsString('#6 was closed on GitHub', $said);
+        self::assertStringNotContainsString('#2 is blocked', $said);
+    }
+
+    public function testABlockerThatWasJustClosedIsAskedAboutAgain(): void
+    {
+        $this->ticket(5);
+        $this->ticket(6);
+        $this->database->run("UPDATE ticket SET state = 'done' WHERE number = 5");
+        $this->fake('gh', self::issue(6, [5]), self::issue(6, [5]), self::issue(6), self::issue(6, [9]));
+        self::assertStringContainsString('Issue #6 is blocked by #9.', $this->queue(Command::FAILURE));
+    }
+
+    public function testNoAgentStartsWhileAnotherOneIsStillWorking(): void
+    {
+        $five = $this->ticket(5);
+        $this->ticket(6);
+        $this->tickets->advance($this->tickets->get($five), new TicketProgress(TicketState::Stuck, stuckReason: StuckReason::AgentTimedOut, stuckIn: TicketState::Building), new Happening(TicketEvent::Started));
+        $jobs = new JobStore($this->database, new MockClock());
+        $job = $jobs->start($five, 'build', 1, 'Do it.', 'codex', 'some-model', null);
+        $jobs->useThread($job, 'mcp:1');
+        $jobs->finish($job, 'timed_out', null);
+        $thread = static fn (string $status, int $questions = 0): array => ['out' => ['thread' => ['threadId' => 'mcp:1', 'title' => '', 'status' => $status, 'pendingRequestCount' => $questions]]];
+
+        $this->fake('gh', self::issue(6), self::issue(6));
+        $this->fake('t3', $thread('running'));
+        self::assertStringContainsString('An agent is still working on #5 of example/shop.', $this->queue(Command::FAILURE));
+        self::assertSame([['state' => 'waiting']], $this->database->select('SELECT state FROM ticket WHERE number = 6'));
+
+        // With a question open, or without the thread, it gets as far as asking GitHub about the PR.
+        foreach ([$thread('running', 1), ['exit' => 1, 'err' => 'Thread mcp:1 is no longer available.']] as $reply) {
+            $this->fake('gh', self::issue(6), self::issue(6), ['exit' => 1, 'err' => 'Far enough.']);
+            $this->fake('t3', $reply);
+            self::assertStringContainsString('Far enough.', $this->queue(Command::FAILURE));
+            $this->database->run("UPDATE ticket SET state = 'waiting' WHERE number = 6");
+        }
+    }
+
+    public function testNothingLeftToDo(): void
+    {
+        self::assertStringContainsString('No tickets are chosen', $this->queue(Command::FAILURE));
+        $this->ticket(5);
+        $this->database->run("UPDATE ticket SET state = 'done'");
+        self::assertStringContainsString('Every chosen ticket is done.', $this->queue(Command::SUCCESS));
+    }
+
+    private function ticket(int $number, ?int $epic = null): int
+    {
+        return $this->projects->addTicket($this->project, $number, 'Ticket '.$number, $epic);
+    }
+
+    /**
+     * @param list<int> $blockers
+     *
+     * @return array<string, mixed>
+     */
+    private static function issue(int $number, array $blockers = [], bool $open = true): array
+    {
+        return ['out' => [
+            'number' => $number, 'title' => 'Ticket '.$number, 'body' => '', 'state' => $open ? 'OPEN' : 'CLOSED', 'labels' => [], 'parent' => null,
+            'blockedBy' => ['totalCount' => \count($blockers), 'nodes' => array_map(static fn (int $blocker): array => ['number' => $blocker, 'state' => 'OPEN', 'url' => 'https://github.com/example/shop/issues/'.$blocker], $blockers)],
+        ]];
+    }
+
+    /**
+     * Returns what the command printed, on one line.
+     */
+    private function queue(int $expected, bool $merge = false): string
+    {
+        self::ensureKernelShutdown();
+        $command = new CommandTester((new Application(self::bootKernel()))->find('queue:run'));
+        $code = $command->execute(['project' => $this->project, '--merge' => $merge]);
+        $said = (string) preg_replace('/\s+/', ' ', $command->getDisplay());
+        self::assertSame($expected, $code, $said);
+
+        return $said;
+    }
+
+    /**
+     * @param array<string, mixed> ...$replies
+     */
+    private function fake(string $command, array ...$replies): void
+    {
+        file_put_contents($this->folder.'/'.$command, json_encode($replies, \JSON_THROW_ON_ERROR));
+    }
+
+    private function shell(string $command): string
+    {
+        return Process::fromShellCommandline($command, $this->folder)->mustRun()->getOutput();
+    }
+}

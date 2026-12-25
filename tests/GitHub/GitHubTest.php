@@ -45,10 +45,14 @@ final class GitHubTest extends TestCase
     {
         $this->script(['out' => [
             'number' => 16, 'title' => 'Build it', 'body' => 'Why', 'state' => 'OPEN', 'labels' => [['name' => 'bug']], 'parent' => ['number' => 2],
-            'blockedBy' => ['totalCount' => 2, 'nodes' => [['number' => 15, 'state' => 'CLOSED'], ['number' => 12, 'state' => 'OPEN']]],
+            'blockedBy' => ['totalCount' => 3, 'nodes' => [
+                ['number' => 15, 'state' => 'CLOSED', 'url' => 'https://github.com/example/shop/issues/15'],
+                ['number' => 12, 'state' => 'OPEN', 'url' => 'https://github.com/Example/shop/issues/12'],
+                ['number' => 12, 'state' => 'OPEN', 'url' => 'https://github.com/other/repo/issues/12'],
+            ]],
         ]]);
 
-        self::assertEquals(new Issue(16, 'Build it', 'Why', true, ['bug'], 2, [12]), $this->github()->issue(self::repository(), 16));
+        self::assertEquals(new Issue(16, 'Build it', 'Why', true, ['bug'], 2, ['#12', 'other/repo#12']), $this->github()->issue(self::repository(), 16));
     }
 
     public function testBlockersThatGitHubDidNotListAreNotIgnored(): void

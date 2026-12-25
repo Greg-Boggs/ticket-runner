@@ -6,6 +6,7 @@ namespace App\Runner;
 
 use App\Storage\JobStore;
 use App\Storage\StepSettingStore;
+use App\Storage\TicketStore;
 use App\T3\Outcome;
 use App\T3\OutcomeKind;
 use App\T3\T3;
@@ -52,6 +53,7 @@ final readonly class AgentWork
     public function __construct(
         private T3 $t3,
         private JobStore $jobs,
+        private TicketStore $tickets,
         private StepSettingStore $settings,
         private ClockInterface $clock,
         private EventDispatcherInterface $events,
@@ -105,12 +107,27 @@ final readonly class AgentWork
     }
 
     /**
+     * Two tickets never have an agent at work at the same time. T3 has no command to stop one, so this can only refuse.
+     */
+    public function requireAlone(Ticket $ticket): void
+    {
+        foreach ($this->jobs->unsettled($ticket->id) as $job) {
+            $other = $this->tickets->get((int) $job['ticket_id']);
+            $thread = $job['thread'] ?? $this->thread($other, $job)?->id;
+            if (null !== $thread && $this->t3->isWorking((string) $thread)) {
+                throw new CannotContinue(\sprintf('An agent is still working on #%d of %s. Stop it in its chat, or wait until it is done.', $other->number, $other->repository->name));
+            }
+        }
+    }
+
+    /**
      * Starts a new thread in its own worktree.
      *
      * @param array<string, mixed> $schema
      */
     public function start(Ticket $ticket, AgentStep $step, string $commit, string $prompt, array $schema): Work
     {
+        $this->requireAlone($ticket);
         $setting = $this->setting($ticket, $step);
         $attempt = $this->attempt($ticket, $step);
         $job = $this->open($ticket, $step, $attempt, $commit, $prompt, $setting);
@@ -137,6 +154,7 @@ final readonly class AgentWork
     public function carryOn(Ticket $ticket, AgentStep $step, string $commit, string $prompt, array $schema): Work
     {
         $thread = $ticket->buildThread ?? throw new CannotContinue(\sprintf('The app does not know which thread built #%d.', $ticket->number));
+        $this->requireAlone($ticket);
         $setting = $this->setting($ticket, $step);
         // Someone else may have pushed. The agent would then look at its own old copy, and say that a real problem is not there.
         $prompt = <<<PROMPT

@@ -1,0 +1,161 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Runner;
+
+use App\GitHub\GitHub;
+use App\Storage\ProjectStore;
+use App\Storage\TicketStore;
+use App\Ticket\TicketState;
+use Symfony\Component\Clock\ClockInterface;
+
+/**
+ * Works through a project's tickets one at a time, epic by epic, and skips a ticket until its blockers are closed.
+ */
+final readonly class QueueRunner
+{
+    /** GitHub can take a moment to notice that a blocker was just closed. */
+    private const int TRIES = 5;
+
+    public function __construct(
+        private ProjectStore $projects,
+        private TicketStore $tickets,
+        private TicketRunner $runner,
+        private GitHub $gitHub,
+        private ClockInterface $clock,
+    ) {
+    }
+
+    /**
+     * @param callable(Ticket): void $onChange called after every saved change
+     * @param bool                   $merge    merge each PR once it passes, and do not stop for you to look at it
+     */
+    public function run(int $projectId, callable $onChange, bool $merge = false): QueueEnd
+    {
+        while (true) {
+            $next = $this->next($projectId, $merge);
+            if ($next instanceof QueueEnd) {
+                return $next;
+            }
+            $ticket = $this->runner->run($next, $onChange, approved: $merge, stopAtEachPr: !$merge);
+            if (TicketState::Stuck === $ticket->progress->state) {
+                return new QueueEnd(QueueEndReason::Stuck, $ticket);
+            }
+        }
+    }
+
+    /**
+     * The id of the ticket to work on now, or why there is none.
+     */
+    private function next(int $projectId, bool $merge): int|QueueEnd
+    {
+        $repository = $this->projects->repository($projectId);
+        $rows = $this->projects->tickets($projectId);
+        if ([] === $rows) {
+            throw new CannotContinue('No tickets are chosen for this project.');
+        }
+        $states = [];
+        foreach ($rows as $row) {
+            $states[(int) $row['number']] = TicketState::from((string) $row['state']);
+        }
+
+        // Finish what was started before starting anything else.
+        foreach ($rows as $row) {
+            if (TicketState::from((string) $row['state'])->needsRunner()) {
+                return (int) $row['id'];
+            }
+        }
+        foreach ($rows as $row) {
+            if (TicketState::ReadyForYou->value === $row['state']) {
+                return $merge ? (int) $row['id'] : new QueueEnd(QueueEndReason::ReadyForYou, $this->tickets->get((int) $row['id']));
+            }
+        }
+
+        for ($try = 1; true; ++$try) {
+            $closed = [];
+            $blockers = [];
+            foreach ($rows as $row) {
+                if (TicketState::Waiting->value !== $row['state']) {
+                    continue;
+                }
+                $issue = $this->gitHub->issue($repository, (int) $row['number']);
+                if (!$issue->isOpen) {
+                    $closed[] = $issue->number;
+                } elseif ([] === $issue->openBlockers) {
+                    return (int) $row['id'];
+                } else {
+                    $blockers[$issue->number] = $issue->openBlockers;
+                }
+            }
+            $done = array_map(static fn (int $number): string => '#'.$number, array_keys($states, TicketState::Done, true));
+            if ($try >= self::TRIES || [] === array_intersect($done, array_merge(...array_values($blockers)))) {
+                break;
+            }
+            $this->clock->sleep(3);
+        }
+
+        $problems = self::problems($states, $closed, $blockers);
+
+        return new QueueEnd([] === $problems ? QueueEndReason::Finished : QueueEndReason::Blocked, problems: $problems);
+    }
+
+    /**
+     * @param array<int, TicketState>  $states
+     * @param list<int>                $closed
+     * @param array<int, list<string>> $blockers
+     *
+     * @return list<string>
+     */
+    private static function problems(array $states, array $closed, array $blockers): array
+    {
+        $problems = [];
+        foreach (array_keys($states, TicketState::Stuck, true) as $number) {
+            $problems[] = \sprintf('#%d is stuck.', $number);
+        }
+        foreach ($closed as $number) {
+            $problems[] = \sprintf('#%d was closed on GitHub before anyone here worked on it.', $number);
+        }
+
+        $inCircles = [];
+        foreach (Circles::find(array_map(self::numbers(...), $blockers)) as $circle) {
+            $problems[] = \sprintf(
+                '#%s is blocked by #%s. That is a circle, so none of them can ever start. Remove one of these blockers on GitHub.',
+                $circle[0],
+                implode(', which is blocked by #', [...\array_slice($circle, 1), $circle[0]]),
+            );
+            $inCircles += array_fill_keys($circle, true);
+        }
+        foreach (array_diff_key($blockers, $inCircles) as $number => $open) {
+            $names = array_map(static function (string $blocker) use ($states): string {
+                $state = $states[self::numbers([$blocker])[0] ?? 0] ?? null;
+
+                return $blocker.match ($state) {
+                    null => ' (not chosen for this project)',
+                    TicketState::Done => ' (done here, but open on GitHub)',
+                    TicketState::Skipped => ' (skipped)',
+                    TicketState::Stuck => ' (stuck)',
+                    default => '',
+                };
+            }, $open);
+            $problems[] = \sprintf('#%d is blocked by %s.', $number, implode(' and ', $names));
+        }
+
+        return $problems;
+    }
+
+    /**
+     * Only the blockers in this repository.
+     *
+     * @param list<string> $blockers
+     *
+     * @return list<int>
+     */
+    private static function numbers(array $blockers): array
+    {
+        return array_values(array_map(
+            static fn (string $blocker): int => (int) substr($blocker, 1),
+            array_filter($blockers, static fn (string $blocker): bool => str_starts_with($blocker, '#')),
+        ));
+    }
+}

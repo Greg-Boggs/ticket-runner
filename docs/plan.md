@@ -171,6 +171,12 @@ The app does not take an agent's word for it. After each step it checks GitHub f
 
 The queue carries on with tickets that do not depend on the stuck one. **If 3 tickets in a row get stuck, the whole queue pauses.** At that point something is wrong with the project, and carrying on would only burn through your usage limit.
 
+### What runs next
+
+The queue first finishes any ticket that was already started. After that it takes the first ticket, epic by epic, whose blockers are all closed on GitHub. It looks from the top again after each ticket, so a blocked ticket is only skipped until its blockers are closed. If tickets are left and none can start, the queue stops and says what blocks each one, including tickets that block each other in a circle.
+
+Two agents never work at the same time. An agent that ran past its time limit may still be going, and T3 has no command to stop it, so nothing else starts until it is done or you stop it in its chat.
+
 ## Problems the design has to handle
 
 **Restarts.** The app saves its state before and after every action. On startup it compares that with GitHub and T3 before doing anything. If a PR already exists for a ticket's branch, it uses that PR. If a merge already happened, it moves on.

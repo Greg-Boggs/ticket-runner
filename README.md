@@ -4,7 +4,7 @@ Ticket Runner is a local web app that builds a whole software project from a pla
 
 Code decides the order of the steps. The AI only does the work inside each one. Every ticket gets its own branch, PR, test run and AI review before it merges, and the app stops for your review at the next PR, the end of the epic or the end of the project.
 
-Status: early development. It can take one ticket from issue to merged PR, and you can choose which tickets a project should work on, but it cannot run them as a queue yet. See the [plan](docs/plan.md), the [wireframe](docs/wireframe.html) and the [tickets](https://github.com/Greg-Boggs/ticket-runner/issues).
+Status: early development. It can work through the tickets you choose, one at a time, from issue to merged PR. You start it from the command line for now. See the [plan](docs/plan.md), the [wireframe](docs/wireframe.html) and the [tickets](https://github.com/Greg-Boggs/ticket-runner/issues).
 
 ## Development
 
@@ -30,6 +30,7 @@ php bin/console step:agent 1 build <agent> <model> --option effort=low
 php bin/console step:agent 1 review <agent> <model>
 php bin/console ticket:run 1 <issue number>
 php bin/console ticket:run 1 <issue number> --merge   # once you have looked at the PR
+php bin/console queue:run 1                          # all the tickets you chose, stopping at each PR
 ```
 
 To add a project, choose its tickets and watch the work in your browser, run `php bin/console serve` in another terminal and open the address it prints. Only your own computer can open it.

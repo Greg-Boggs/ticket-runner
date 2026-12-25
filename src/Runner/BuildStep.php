@@ -40,8 +40,10 @@ final readonly class BuildStep
             throw new CannotContinue(\sprintf('Issue #%d is closed on GitHub.', $ticket->number));
         }
         if ([] !== $issue->openBlockers) {
-            throw new CannotContinue(\sprintf('Issue #%d is blocked by #%s.', $ticket->number, implode(', #', $issue->openBlockers)));
+            throw new CannotContinue(\sprintf('Issue #%d is blocked by %s.', $ticket->number, implode(', ', $issue->openBlockers)));
         }
+
+        $this->agents->requireAlone($ticket);
 
         return new Happening(TicketEvent::Started);
     }
