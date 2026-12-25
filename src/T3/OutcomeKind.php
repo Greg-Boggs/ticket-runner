@@ -15,8 +15,11 @@ enum OutcomeKind: string
     /** The agent asked a question and is waiting. */
     case AskedQuestion = 'asked_question';
 
-    /** The agent's run failed. It may have hit a usage limit, in which case T3 will resume it. */
+    /** The agent's run failed. */
     case Failed = 'failed';
+
+    /** The run failed on a usage limit. T3 resumes it after the reset, if it is set to. */
+    case UsageLimit = 'usage_limit';
 
     /** T3 turned the request down and started nothing. */
     case Refused = 'refused';

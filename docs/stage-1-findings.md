@@ -27,7 +27,16 @@ Exit code 1 therefore does not mean the job failed. The app must look at the thr
 
 T3's local history held four real cases, all Codex. Each run ended as `failed`, with the error class `usage_limit` and a reset time. T3 then started a new run on the same thread between 2 and 5 seconds after the reset, and all four completed.
 
-Not tested: a Claude limit, and exactly what the `t3` command prints when one happens.
+This is a setting in T3, "Resume after usage limits", and it is **off by default**.
+
+The `t3` command does not pass on the error class or the reset time, only the text. These come from T3's own code, and the first one also from its history:
+
+- Codex: `You’ve hit your usage limit. ... or try again at 4:30 PM.` The time is on the computer's own clock.
+- Claude: `Claude usage limit reached. Send the message again once the limit resets.` There is no time in it.
+
+If T3 is also set to snooze limited threads, `snoozedUntil` in `t3 thread show --json` holds the reset time.
+
+Not tested: a real limit through the `t3` command, for either agent.
 
 ### 3. Can the app reconnect after a restart?
 
@@ -124,4 +133,4 @@ If the app is killed while it waits, its `t3` command lives on until the agent i
 
 ## Still to prove
 
-- What a Claude usage limit looks like through the `t3` command.
+- That a real usage limit looks this way through the `t3` command.

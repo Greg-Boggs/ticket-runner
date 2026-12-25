@@ -35,6 +35,9 @@ enum TicketEvent: string
     case AgentTimedOut = 'agent_timed_out';
     case AgentFailed = 'agent_failed';
 
+    /** A usage limit was due to reset, but the agent did not carry on. */
+    case AgentStayedLimited = 'agent_stayed_limited';
+
     case YouApproved = 'you_approved';
     case YouSentNotes = 'you_sent_notes';
     case YouRetried = 'you_retried';

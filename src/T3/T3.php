@@ -85,7 +85,18 @@ final readonly class T3
             worktree: self::text($thread, 'worktreePath'),
             permissionMode: self::text($thread, 'runtimeMode') ?? '',
             link: self::text($thread, 'link') ?? '',
+            error: self::text($data, 'error') ?? '',
+            updatedAt: self::time($thread, 'updatedAt'),
+            snoozedUntil: self::time($thread, 'snoozedUntil'),
         );
+    }
+
+    /**
+     * @param array<mixed> $row
+     */
+    private static function time(array $row, string $name): ?\DateTimeImmutable
+    {
+        return date_create_immutable(self::text($row, $name) ?? '-') ?: null;
     }
 
     /**
@@ -159,7 +170,7 @@ final readonly class T3
                 ? new Outcome(OutcomeKind::BadResult, $thread, message: $message)
                 : new Outcome(OutcomeKind::Completed, $thread, $result, $message),
             [2, 'waiting'] => new Outcome(OutcomeKind::AskedQuestion, $thread, message: $message),
-            [1, 'failed'] => new Outcome(OutcomeKind::Failed, $thread, message: $message),
+            [1, 'failed'] => new Outcome(null === UsageLimit::in($message, new \DateTimeImmutable()) ? OutcomeKind::Failed : OutcomeKind::UsageLimit, $thread, message: $message),
             default => new Outcome(OutcomeKind::Unknown, $thread, message: $message),
         };
     }

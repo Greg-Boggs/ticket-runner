@@ -58,6 +58,10 @@ final class DatabaseTest extends TestCase
             'visit' => 0,
             'commit_before' => null,
             'runs_before' => null,
+            'limited_run' => null,
+            'limited_at' => null,
+            'limit_resets_at' => null,
+            'paused_seconds' => 0,
         ]], $jobs->forTicket($ticket));
 
         $this->expectException(\LogicException::class);

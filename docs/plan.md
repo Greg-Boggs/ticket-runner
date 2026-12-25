@@ -179,7 +179,7 @@ Each ticket has a fixed branch name, such as `ticket/289`. T3 refuses to start a
 
 T3 resumes interrupted threads by itself. The app therefore watches a running thread after a restart and never sends it a second message. T3 has no command that returns a finished thread's structured result, so if the app missed it, it asks that thread to submit it again.
 
-**Usage limits.** When an agent hits a limit, its run ends as failed, and T3 starts it again on the same thread shortly after the limit resets. The app waits for that. It does not count as a failed attempt or as a stuck ticket, and the app never starts a second agent while the first might still wake up. This has been seen with Codex, but not yet with Claude.
+**Usage limits.** When an agent hits a limit, its run ends as failed, and T3 starts it again on the same thread shortly after the limit resets. **T3 only does this if "Resume after usage limits" is on in its settings, and it is off by default.** The app waits for the thread. It does not count as a failed attempt, the wait does not use up the step's time limit, and the app never starts a second agent while the first might still wake up. If the thread has not carried on 30 minutes after the reset, the ticket is stuck. Codex says when its limit resets. Claude does not, so the app then allows for 5 hours, the length of a session's limit.
 
 **Merge safety.** GitHub does not offer branch protection for private repositories on its free plan, so it may not block a bad merge. The app has to. It tells GitHub the exact commit it expects, and GitHub refuses if anything has been pushed since.
 

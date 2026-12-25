@@ -6,6 +6,7 @@ namespace App\Tests\Runner;
 
 use App\Git\Git;
 use App\GitHub\GitHub;
+use App\Runner\AgentPaused;
 use App\Runner\AgentStep;
 use App\Runner\AgentWork;
 use App\Runner\BuildStep;
@@ -38,6 +39,7 @@ use App\Ticket\TicketState;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
@@ -49,6 +51,9 @@ final class TicketRunnerTest extends TestCase
     private MockClock $clock;
     private int $project;
     private int $ticket;
+    private EventDispatcher $events;
+    /** @var list<AgentPaused> */
+    private array $pauses = [];
 
     protected function setUp(): void
     {
@@ -68,6 +73,10 @@ final class TicketRunnerTest extends TestCase
         $this->clock = new MockClock('2027-01-01');
         $this->database = new Database(new DataFolder($this->folder.'/data'), __DIR__.'/../../migrations');
         $this->addProject();
+        $this->events = new EventDispatcher();
+        $this->events->addListener(AgentPaused::class, function (AgentPaused $pause): void {
+            $this->pauses[] = $pause;
+        });
     }
 
     protected function tearDown(): void
@@ -528,6 +537,68 @@ final class TicketRunnerTest extends TestCase
         self::assertCount(\count($replies), $this->calls('t3'));
     }
 
+    public function testAUsageLimitIsWaitedOut(): void
+    {
+        $this->gh(self::issue(), self::prs(), self::issue(), self::defaultBranch(), self::prs(self::pr()));
+        $limited = self::limited('2027-01-01T03:00:00Z');
+        $done = self::thread('mcp:1', 'ticket/289', '/w');
+        $this->t3(
+            ['exit' => 1, 'out' => ['threadId' => 'mcp:1', 'status' => 'failed', 'error' => 'Claude usage limit reached.', 'output' => null]],
+            ...array_fill(0, 37, $limited),
+            ...[self::thread('mcp:1', 'ticket/289', '/w', 'running'), $done, self::built(['pr' => 351, 'summary' => '', 'undone' => ''])],
+        );
+
+        $states = [];
+        $ticket = $this->work($states, TicketState::Testing);
+
+        self::assertSame(['building', 'testing'], $states, 'A limit is not a failure.');
+        self::assertSame('mcp:1', $ticket->buildThread);
+        self::assertCount(1, $this->pauses, 'It says so once.');
+        self::assertSame('2027-01-01T03:00:00+00:00', $this->pauses[0]->resetsAt?->format('c'));
+        // The time limit is 30 seconds. The three hours of waiting do not count.
+        self::assertSame([['paused_seconds' => 185 * 60, 'limited_at' => null, 'outcome' => 'completed']], $this->database->select('SELECT paused_seconds, limited_at, outcome FROM job'));
+        $sent = array_filter($this->calls('t3'), static fn (array $call): bool => \in_array('send', (array) $call['arguments'], true));
+        self::assertCount(1, $sent, 'Nothing was sent until the thread was done.');
+    }
+
+    /**
+     * @return iterable<string, array{string|null, int}>
+     */
+    public static function limitsThatStay(): iterable
+    {
+        yield 'reset time known' => ['2027-01-01T01:00:00Z', 90];
+        yield 'reset time unknown' => [null, 330];
+    }
+
+    #[DataProvider('limitsThatStay')]
+    public function testALimitThatStaysNeedsAPerson(?string $resetsAt, int $minutes): void
+    {
+        $this->database->run("UPDATE ticket SET state = 'building'");
+        $jobs = new JobStore($this->database, $this->clock);
+        $jobs->start($this->ticket, 'build', 1, 'Build it.', 'codex', 'some-model', null, $this->latest, 'mcp:1');
+        $started = $this->clock->now()->getTimestamp();
+        $this->gh();
+        $this->t3(...array_fill(0, intdiv($minutes, 5) + 1, self::limited($resetsAt)));
+
+        self::assertSame(StuckReason::UsageLimit, $this->work()->progress->stuckReason);
+        self::assertSame($minutes * 60, $this->clock->now()->getTimestamp() - $started);
+        self::assertStringContainsString('Resume after usage limits', $this->lastDetail());
+    }
+
+    public function testARestartDoesNotForgetWhenTheLimitResets(): void
+    {
+        $this->database->run("UPDATE ticket SET state = 'building'");
+        $jobs = new JobStore($this->database, $this->clock);
+        $job = $jobs->start($this->ticket, 'build', 1, 'Build it.', 'codex', 'some-model', null, $this->latest, 'mcp:1');
+        $jobs->pause($job, 0, $this->clock->now(), $this->clock->now()->modify('+1 hour'));
+        $this->clock->sleep(2 * 60 * 60);
+        $this->gh();
+        $this->t3(self::limited(null));
+
+        self::assertSame(StuckReason::UsageLimit, $this->work()->progress->stuckReason);
+        self::assertSame([], $this->pauses);
+    }
+
     public function testLosingContactWithT3IsNotAFailure(): void
     {
         $this->gh(self::issue(), self::prs(), self::issue(), self::defaultBranch());
@@ -642,7 +713,7 @@ final class TicketRunnerTest extends TestCase
     {
         $gitHub = new GitHub(__DIR__.'/../Fake/gh', $this->clock);
         $prs = new PullRequests($gitHub, new Git());
-        $agents = new AgentWork(new T3(__DIR__.'/../Fake/t3'), new JobStore($this->database, $this->clock), new StepSettingStore($this->database), $this->clock);
+        $agents = new AgentWork(new T3(__DIR__.'/../Fake/t3'), new JobStore($this->database, $this->clock), new StepSettingStore($this->database), $this->clock, $this->events);
         $tickets = new TicketStore($this->database, $this->clock);
         $runner = new TicketRunner(
             $tickets,
@@ -723,6 +794,19 @@ final class TicketRunnerTest extends TestCase
     private static function thread(string $id, string $branch, string $worktree, string $status = 'completed'): array
     {
         return ['out' => ['thread' => ['threadId' => $id, 'title' => '', 'status' => $status, 'branch' => $branch, 'worktreePath' => $worktree]]];
+    }
+
+    /**
+     * A thread whose last run failed on a usage limit.
+     *
+     * @return array<string, mixed>
+     */
+    private static function limited(?string $resetsAt): array
+    {
+        return ['out' => [
+            'thread' => ['threadId' => 'mcp:1', 'title' => '', 'status' => 'failed', 'branch' => 'ticket/289', 'snoozedUntil' => $resetsAt],
+            'error' => 'Claude usage limit reached. Send the message again once the limit resets.',
+        ]];
     }
 
     /**

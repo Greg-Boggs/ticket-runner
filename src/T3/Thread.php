@@ -16,6 +16,9 @@ final readonly class Thread
         public ?string $worktree,
         public string $permissionMode,
         public string $link,
+        public string $error = '',
+        public ?\DateTimeImmutable $updatedAt = null,
+        public ?\DateTimeImmutable $snoozedUntil = null,
     ) {
     }
 }

@@ -113,6 +113,7 @@ final class TicketMachine
             TicketEvent::AgentAskedQuestion => StuckReason::AgentAskedQuestion,
             TicketEvent::AgentTimedOut => StuckReason::AgentTimedOut,
             TicketEvent::AgentFailed => StuckReason::AgentFailed,
+            TicketEvent::AgentStayedLimited => StuckReason::UsageLimit,
             // Someone closed the PR while the agent worked.
             TicketEvent::PrMissing => StuckReason::PrMissing,
             default => throw new InvalidTransition($now->state, $event),

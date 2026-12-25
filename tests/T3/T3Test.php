@@ -67,7 +67,8 @@ final class T3Test extends TestCase
         yield 'result that is not an object' => [['out' => [...$done, 'output' => 'pr 7']], OutcomeKind::BadResult];
         yield 'question' => [['exit' => 2, 'out' => ['threadId' => 'mcp:1', 'status' => 'waiting', 'reply' => null, 'error' => null], 'err' => 'Thread mcp:1 is waiting for an answer.'], OutcomeKind::AskedQuestion];
         // Not seen for real yet. The help text says a failed run exits 1.
-        yield 'failed run' => [['exit' => 1, 'out' => ['threadId' => 'mcp:1', 'status' => 'failed', 'reply' => null, 'error' => 'You’ve hit your usage limit.']], OutcomeKind::Failed];
+        yield 'failed run' => [['exit' => 1, 'out' => ['threadId' => 'mcp:1', 'status' => 'failed', 'reply' => null, 'error' => 'The connection was lost.']], OutcomeKind::Failed];
+        yield 'usage limit' => [['exit' => 1, 'out' => ['threadId' => 'mcp:1', 'status' => 'failed', 'reply' => null, 'error' => 'You’ve hit your usage limit.']], OutcomeKind::UsageLimit];
         yield 'success and failure at once' => [['exit' => 1, 'out' => [...$done, 'output' => ['pr' => 7]]], OutcomeKind::Unknown];
 
         yield 'unknown model' => [['exit' => 1, 'err' => 'Model x is not advertised by provider codex. Advertised models: gpt-6-luna.'], OutcomeKind::Refused];
