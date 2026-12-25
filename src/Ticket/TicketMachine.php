@@ -19,7 +19,6 @@ final class TicketMachine
             },
             TicketState::Building => match ($event) {
                 TicketEvent::PrOpened => $this->enter($now, TicketState::Testing),
-                TicketEvent::PrMissing => $this->stuck($now, StuckReason::PrMissing),
                 default => $this->agentStopped($now, $event),
             },
             TicketState::Testing => match ($event) {
@@ -111,6 +110,8 @@ final class TicketMachine
             TicketEvent::AgentAskedQuestion => StuckReason::AgentAskedQuestion,
             TicketEvent::AgentTimedOut => StuckReason::AgentTimedOut,
             TicketEvent::AgentFailed => StuckReason::AgentFailed,
+            // Someone closed the PR while the agent worked.
+            TicketEvent::PrMissing => StuckReason::PrMissing,
             default => throw new InvalidTransition($now->state, $event),
         });
     }

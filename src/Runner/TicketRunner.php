@@ -21,6 +21,7 @@ final readonly class TicketRunner
         private TicketMachine $machine,
         private BuildStep $build,
         private TestStep $tests,
+        private FixTestsStep $fixTests,
     ) {
     }
 
@@ -45,7 +46,8 @@ final readonly class TicketRunner
             TicketState::Waiting => $this->build->begin($ticket),
             TicketState::Building => $this->build->build($ticket),
             TicketState::Testing => $this->tests->wait($ticket),
-            // Fixing, reviewing and merging come with their own tickets.
+            TicketState::FixingTests => $this->fixTests->fix($ticket),
+            // Reviewing and merging come with their own tickets.
             default => null,
         };
     }
