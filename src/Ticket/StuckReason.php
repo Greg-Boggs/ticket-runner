@@ -8,6 +8,7 @@ enum StuckReason: string
 {
     case PrMissing = 'pr_missing';
     case NoTests = 'no_tests';
+    case TestsNeverFinished = 'tests_never_finished';
     case TestsKeepFailing = 'tests_keep_failing';
     case FailureNotOurs = 'failure_not_ours';
     case ConflictKeepsReturning = 'conflict_keeps_returning';

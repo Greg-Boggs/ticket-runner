@@ -19,6 +19,11 @@ final readonly class AgentChoice
     ) {
     }
 
+    public function effort(): ?string
+    {
+        return $this->options['effort'] ?? $this->options['reasoningEffort'] ?? null;
+    }
+
     /**
      * @return list<string>
      */

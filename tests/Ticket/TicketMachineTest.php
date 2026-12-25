@@ -58,6 +58,8 @@ final class TicketMachineTest extends TestCase
     public static function stuckCases(): iterable
     {
         yield 'no PR' => [State::Building, Event::PrMissing, StuckReason::PrMissing];
+        yield 'PR closed during tests' => [State::Testing, Event::PrMissing, StuckReason::PrMissing];
+        yield 'tests never finish' => [State::Testing, Event::TestsNeverFinished, StuckReason::TestsNeverFinished];
         yield 'no tests' => [State::Testing, Event::NoTestsFound, StuckReason::NoTests];
         yield 'not our failure' => [State::FixingTests, Event::FailureNotOurs, StuckReason::FailureNotOurs];
         yield 'merge refused' => [State::Merging, Event::MergeRefused, StuckReason::MergeRefused];

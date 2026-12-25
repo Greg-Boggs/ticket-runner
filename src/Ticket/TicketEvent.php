@@ -16,6 +16,7 @@ enum TicketEvent: string
     case TestsPassed = 'tests_passed';
     case TestsFailed = 'tests_failed';
     case NoTestsFound = 'no_tests_found';
+    case TestsNeverFinished = 'tests_never_finished';
 
     case FixPushed = 'fix_pushed';
     case FixHadNoCommit = 'fix_had_no_commit';

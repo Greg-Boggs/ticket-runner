@@ -1,0 +1,90 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Storage;
+
+use App\GitHub\Repository;
+use App\Runner\Happening;
+use App\Runner\Ticket;
+use App\Ticket\StuckReason;
+use App\Ticket\TicketProgress;
+use App\Ticket\TicketState;
+use Psr\Clock\ClockInterface;
+
+final readonly class TicketStore
+{
+    public function __construct(private Database $database, private ClockInterface $clock)
+    {
+    }
+
+    public function get(int $id): Ticket
+    {
+        $rows = $this->database->select(
+            'SELECT t.*, p.repository, p.folder, p.github_account, p.allow_no_tests FROM ticket t JOIN project p ON p.id = t.project_id WHERE t.id = :id',
+            ['id' => $id],
+        );
+        $row = $rows[0] ?? throw new \OutOfBoundsException(\sprintf('There is no ticket with id %d.', $id));
+
+        return new Ticket(
+            id: (int) $row['id'],
+            projectId: (int) $row['project_id'],
+            number: (int) $row['number'],
+            title: (string) $row['title'],
+            repository: new Repository((string) $row['repository'], (string) $row['github_account']),
+            folder: (string) $row['folder'],
+            allowNoTests: 1 === $row['allow_no_tests'],
+            progress: new TicketProgress(
+                TicketState::from((string) $row['state']),
+                1 === $row['reviewed'],
+                (int) $row['test_fixes'],
+                (int) $row['conflict_fixes'],
+                null === $row['stuck_reason'] ? null : StuckReason::from((string) $row['stuck_reason']),
+                null === $row['stuck_in'] ? null : TicketState::from((string) $row['stuck_in']),
+            ),
+            prNumber: null === $row['pr_number'] ? null : (int) $row['pr_number'],
+            buildThread: null === $row['build_thread'] ? null : (string) $row['build_thread'],
+            testedCommit: null === $row['tested_commit'] ? null : (string) $row['tested_commit'],
+        );
+    }
+
+    /**
+     * Saves where the ticket is now together with the history of how it got there.
+     */
+    public function advance(Ticket $from, TicketProgress $to, Happening $happening): Ticket
+    {
+        return $this->database->transaction(function () use ($from, $to, $happening): Ticket {
+            $changed = $this->database->run(
+                'UPDATE ticket SET state = :state, reviewed = :reviewed, test_fixes = :test_fixes, conflict_fixes = :conflict_fixes,
+                    stuck_reason = :stuck_reason, stuck_in = :stuck_in, pr_number = COALESCE(:pr_number, pr_number),
+                    build_thread = COALESCE(:build_thread, build_thread), tested_commit = COALESCE(:tested_commit, tested_commit)
+                 WHERE id = :id AND state = :from',
+                [
+                    'id' => $from->id,
+                    'from' => $from->progress->state->value,
+                    'state' => $to->state->value,
+                    'reviewed' => $to->reviewed,
+                    'test_fixes' => $to->testFixes,
+                    'conflict_fixes' => $to->conflictFixes,
+                    'stuck_reason' => $to->stuckReason?->value,
+                    'stuck_in' => $to->stuckIn?->value,
+                    'pr_number' => $happening->prNumber,
+                    'build_thread' => $happening->buildThread,
+                    'tested_commit' => $happening->testedCommit,
+                ],
+            );
+            if (1 !== $changed) {
+                throw new \LogicException(\sprintf('Ticket #%d was changed by something else.', $from->number));
+            }
+            $this->database->insert('history', [
+                'ticket_id' => $from->id,
+                'at' => $this->clock->now()->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s.v\Z'),
+                'event' => $happening->event->value,
+                'state' => $to->state->value,
+                'detail' => '' === $happening->detail ? null : $happening->detail,
+            ]);
+
+            return $this->get($from->id);
+        });
+    }
+}
