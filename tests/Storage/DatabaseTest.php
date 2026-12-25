@@ -156,7 +156,9 @@ final class DatabaseTest extends TestCase
         unset($before, $projects, $settings);
 
         $after = $this->database();
-        self::assertSame($rows, $read($after));
+        // A newer version may have added columns to the tables.
+        $kept = array_map(static fn (array $old, array $new): array => array_map(array_intersect_key(...), $new, $old), $rows, $read($after));
+        self::assertSame($rows, $kept);
         self::assertTrue(new GoStore($after)->get(1)->going);
         self::assertSame('My own prompt', new StepSettingStore($after)->prompt(1, AgentStep::Build));
         self::assertSame('Do it.', new JobStore($after, new MockClock())->get($job)['prompt']);

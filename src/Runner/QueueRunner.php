@@ -9,12 +9,16 @@ use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
 use App\Go\GoButton;
 use App\Go\Orders;
+use App\Go\StartAt;
 use App\Go\StopAt;
 use App\Storage\GoStore;
 use App\Storage\NoteStore;
 use App\Storage\ProjectStore;
 use App\Storage\ReviewStore;
 use App\Storage\TicketStore;
+use App\Ticket\TicketEvent;
+use App\Ticket\TicketMachine;
+use App\Ticket\TicketRules;
 use App\Ticket\TicketState;
 use Symfony\Component\Clock\ClockInterface;
 
@@ -42,6 +46,7 @@ final readonly class QueueRunner
         private TicketsStep $epicTickets,
         private ReportStep $report,
         private Git $git,
+        private TicketMachine $machine,
         private ClockInterface $clock,
     ) {
     }
@@ -59,6 +64,7 @@ final readonly class QueueRunner
                 return $this->end($projectId, $orders, $reached ?? new QueueEnd(QueueEndReason::Paused));
             }
             $this->newTickets->make($projectId);
+            $this->passOverDocs($projectId);
             try {
                 $this->stuck->label($projectId);
             } catch (GitHubException) {
@@ -101,6 +107,21 @@ final readonly class QueueRunner
                 $this->go->busy($projectId, false);
             }
         }
+    }
+
+    /**
+     * If you started the project after its docs, the ticket in their place has no work in it. The later steps still need it for their chats.
+     */
+    private function passOverDocs(int $projectId): void
+    {
+        $first = $this->projects->tickets($projectId)[0] ?? null;
+        if (StartAt::Docs === $this->projects->startAt($projectId) || 'docs' !== ($first['kind'] ?? null) || TicketState::Waiting->value !== $first['state']) {
+            return;
+        }
+        $ticket = $this->tickets->get((int) $first['id']);
+        $this->gitHub->closeIssue($ticket->repository, $ticket->number);
+        $step = $this->machine->next($ticket->progress, TicketEvent::BeganAfterDocs, new TicketRules(stopAtEachPr: true));
+        $this->tickets->advance($ticket, $step->progress, new Happening(TicketEvent::BeganAfterDocs));
     }
 
     /**

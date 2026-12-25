@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Command;
 
+use App\Go\StartAt;
 use App\Go\Stop;
 use App\Go\StopAt;
 use App\Project\Reorder;
@@ -469,6 +470,41 @@ final class QueueRunCommandTest extends KernelTestCase
         self::assertSame([], $notes->all($this->project));
         self::assertSame(['agent_failed', 'epics_written', 'report_written'], array_column(new TicketStore($this->database, new MockClock())->history($docs), 'event'));
         self::assertStringContainsString('"repos\/example\/shop\/issues\/11\/labels","-f","labels[]=epic"', (string) file_get_contents($this->folder.'/gh.calls'));
+    }
+
+    public function testAProjectThatStartsWithItsEpicsWritesNoDocs(): void
+    {
+        $this->projects->start($this->project, StartAt::Epics);
+        $notes = new NoteStore($this->database);
+        $notes->add($this->project, 0, 'Create the epics', 'Nothing to build.', NoteStore::DOCS);
+        $main = ['out' => ['defaultBranchRef' => ['name' => 'main']]];
+        // GitHub is away for a moment after the issue is made.
+        $this->fake('gh', ['out' => []], ['out' => "https://github.com/example/shop/issues/1\n"], ['exit' => 1, 'err' => 'HTTP 502'], ['out' => ''], $main, $main);
+        $this->fake('t3', ['out' => ['threadId' => 'mcp:1', 'status' => 'completed', 'reply' => '', 'error' => null, 'output' => ['epics' => []]]]);
+        $go = new GoStore($this->database);
+        $go->go($this->project, StopAt::Epic, null);
+        $this->work();
+
+        self::assertSame(['The epics are not made. The agent found nothing to build in the docs. Go tries it again with a new agent. You can change its prompt on the Setup page.'], $go->get($this->project)->problems);
+        self::assertSame(['began_after_docs', 'agent_failed'], array_column($this->tickets->history((int) $this->projects->findTicket($this->project, 1)), 'event'));
+        self::assertSame(['epics'], array_column($this->database->select('SELECT step FROM job'), 'step'));
+        self::assertSame(2, substr_count((string) file_get_contents($this->folder.'/gh.calls'), '"issue","close","1"'));
+    }
+
+    public function testAProjectThatStartsWithTheReportGetsOnlyThat(): void
+    {
+        $this->projects->start($this->project, StartAt::Report);
+        $this->projects->addTicket($this->project, 1, 'Write a report on the project', null, true);
+        $main = ['out' => ['defaultBranchRef' => ['name' => 'main']]];
+        $this->fake('gh', ['out' => ''], $main, $main, $main);
+        $this->fake('t3', self::summary('A shop.'), ['out' => ['thread' => ['threadId' => 'mcp:1', 'title' => '', 'status' => 'completed', 'branch' => 'report/1-1', 'worktreePath' => null]]]);
+        $go = new GoStore($this->database);
+        $go->go($this->project, StopAt::Pr, null);
+        $this->work();
+
+        self::assertSame([], $go->get($this->project)->problems);
+        self::assertSame([StopAt::Project, 'A shop.'], [$this->stop()?->kind, $this->stop()?->summary]);
+        self::assertSame(['report'], array_column($this->database->select('SELECT step FROM job'), 'step'));
     }
 
     public function testAfterTheDocsTheMenuSaysTheEpic(): void

@@ -65,6 +65,8 @@ function say() {
     const menu = document.getElementById('until');
     const notes = document.getElementById('notes');
     const isBack = Boolean(notes?.form && notes.value.trim());
+    // Before the first Go, what it does also depends on the step to start with.
+    const start = document.getElementById('start');
     const words = isBack ? notes.dataset : menu?.selectedOptions[0]?.dataset ?? { button: go.dataset.button, says: says.dataset.says };
     if (isBack !== (go.value === 'back')) {
         said.textContent = `The button now says: ${words.button}`;
@@ -72,7 +74,7 @@ function say() {
     go.textContent = words.button;
     go.value = isBack ? 'back' : go.dataset.action;
     go.disabled = !isBack && 'off' in go.dataset;
-    says.textContent = words.says;
+    says.textContent = !isBack && start ? start.selectedOptions[0].dataset[menu.value] : words.says;
     // Where it stops is then fixed, and the sentence says it.
     for (const other of document.querySelectorAll('.until, #change')) {
         other.hidden = isBack;

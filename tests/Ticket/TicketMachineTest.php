@@ -24,6 +24,7 @@ final class TicketMachineTest extends TestCase
     public static function planTable(): iterable
     {
         yield 'waiting, blockers closed' => [State::Waiting, false, Event::Started, false, State::Building, Action::StartBuild];
+        yield 'the docs were there already' => [State::Waiting, false, Event::BeganAfterDocs, false, State::Done, Action::Nothing];
         yield 'building, PR exists' => [State::Building, false, Event::PrOpened, false, State::Testing, Action::WaitForTests];
         yield 'testing, first pass' => [State::Testing, false, Event::TestsPassed, false, State::Reviewing, Action::StartReview];
         yield 'testing, first pass, stopping at PRs' => [State::Testing, false, Event::TestsPassed, true, State::Reviewing, Action::StartReview];

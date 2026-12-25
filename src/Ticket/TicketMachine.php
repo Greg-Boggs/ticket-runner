@@ -14,6 +14,7 @@ final class TicketMachine
         return match ($now->state) {
             TicketState::Waiting => match ($event) {
                 TicketEvent::Started => $this->enter($now, TicketState::Building),
+                TicketEvent::BeganAfterDocs => $this->enter($now, TicketState::Done),
                 TicketEvent::YouSkipped => $this->enter($now, TicketState::Skipped),
                 default => throw new InvalidTransition($now->state, $event),
             },

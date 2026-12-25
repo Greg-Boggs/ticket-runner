@@ -7,6 +7,7 @@ namespace App\View;
 use App\GitHub\CheckState;
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
+use App\Go\StartAt;
 use App\Go\Stop;
 use App\Go\StopAt;
 use App\Project\Project;
@@ -56,6 +57,7 @@ final readonly class ReviewView
         $epics = [];
         $skipped = [];
         $merged = 0;
+        $startAt = $this->projects->startAt($project->id);
         $title = $project->name.' is complete';
         $all = $this->projects->tickets($project->id);
         $numbers = array_values(array_unique(array_filter(array_map(static fn (array $row): int => (int) $row['epic_number'], $all))));
@@ -70,7 +72,7 @@ final readonly class ReviewView
             }
             $id = (int) $row['id'];
             $state = TicketState::from((string) $row['state']);
-            $epic = 'docs' === $row['kind'] ? 'Project docs' : (0 === $number ? 'No epic' : \sprintf('Epic %d of %d: %s', (int) array_search($number, $numbers, true) + 1, \count($numbers), (string) $row['epic_title'] ?: '#'.$number));
+            $epic = 'docs' === $row['kind'] ? $startAt->part() : (0 === $number ? 'No epic' : \sprintf('Epic %d of %d: %s', (int) array_search($number, $numbers, true) + 1, \count($numbers), (string) $row['epic_title'] ?: '#'.$number));
             $ticket = [
                 'number' => (int) $row['number'],
                 'title' => (string) $row['title'],
@@ -92,7 +94,11 @@ final readonly class ReviewView
             $key = 'docs' === $row['kind'] ? 'docs' : $number;
             $epics[$key] ??= ['number' => $number, 'title' => $epic, 'tickets' => []];
             $epics[$key]['tickets'][] = $ticket + [
-                'summary' => self::text($result, 'summary') ?: ($this->isFinishedByHand($id) ? 'You finished this one yourself.' : 'The agent did not say what it changed.'),
+                'summary' => self::text($result, 'summary') ?: match (true) {
+                    'docs' === $row['kind'] && StartAt::Docs !== $startAt => 'The project was already under way, so this ticket changed nothing.',
+                    $this->isFinishedByHand($id) => 'You finished this one yourself.',
+                    default => 'The agent did not say what it changed.',
+                },
                 'notes' => self::text($fixes[$id] ?? null, 'summary'),
                 // Your notes can have changed how it works.
                 'try' => self::text($fixes[$id] ?? null, 'try') ?: self::text($result, 'try'),
