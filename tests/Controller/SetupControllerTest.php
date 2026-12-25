@@ -65,7 +65,7 @@ final class SetupControllerTest extends WebTestCase
     {
         $page = $this->client->request('GET', '/projects/1/setup');
         self::assertResponseIsSuccessful();
-        self::assertSame(['Write the docs', 'Create the epics', 'Create the tickets', 'Do the ticket', 'Fix the tests', 'Review the PR', 'Fix the review', 'Fix a merge conflict'], $page->filter('legend')->each(static fn (Crawler $legend): string => $legend->text()));
+        self::assertSame(['Write the docs', 'Create the epics', 'Create the tickets', 'Do the ticket', 'Fix the tests', 'Review the PR', 'Fix the review', 'Fix a merge conflict', 'Write the report'], $page->filter('legend')->each(static fn (Crawler $legend): string => $legend->text()));
         self::assertSame(['Choose an agent', 'Codex', 'Claude'], self::options($page, 'build-agent'), 'T3 has no working Antigravity.');
         self::assertSame(['Same as “Do the ticket”', 'Codex', 'Claude'], self::options($page, 'fix_tests-agent'));
         self::assertJsonStringEqualsJsonString((string) json_encode([

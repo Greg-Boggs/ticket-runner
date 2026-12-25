@@ -38,6 +38,19 @@ final readonly class ReviewStore
             new \DateTimeImmutable((string) $row['at']),
             null === $row['tests'] ? null : CheckState::from((string) $row['tests']),
             null === $row['asked_at'] ? null : new \DateTimeImmutable((string) $row['asked_at']),
+            null === $row['summary'] ? null : (string) $row['summary'],
+            null === $row['summary_problem'] ? null : (string) $row['summary_problem'],
+        );
+    }
+
+    /**
+     * Adds the summary of a finished project, or why there is none. If you pressed Pause meanwhile, the review is still the current one.
+     */
+    public function report(int $projectId, ?string $summary, ?string $problem): void
+    {
+        $this->database->run(
+            'UPDATE review SET summary = :summary, summary_problem = :problem, go_change = (SELECT go_change FROM project WHERE id = :project) WHERE project_id = :project',
+            ['project' => $projectId, 'summary' => $summary, 'problem' => $problem],
         );
     }
 

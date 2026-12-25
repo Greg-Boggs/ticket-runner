@@ -210,8 +210,63 @@ final class QueueRunCommandTest extends KernelTestCase
         self::assertStringContainsString('No tickets are chosen', $this->queue(Command::FAILURE));
         $this->ticket(5);
         $this->database->run("UPDATE ticket SET state = 'done'");
-        $this->fake('gh', ['out' => ['defaultBranchRef' => ['name' => 'main']]]);
+        $main = ['out' => ['defaultBranchRef' => ['name' => 'main']]];
+        $this->fake('gh', $main, $main, $main);
+        $this->fake('t3', self::summary('A shop.'), self::reportThread());
         self::assertStringContainsString('Every chosen ticket is done.', $this->queue(Command::SUCCESS));
+        self::assertSame('A shop.', $this->stop()?->summary);
+
+        // Nothing has changed since, so nobody writes it again.
+        $this->fake('gh', $main);
+        $this->queue(Command::SUCCESS);
+    }
+
+    public function testTheReportIsThereWithoutItsSummary(): void
+    {
+        $five = $this->ticket(5, 10);
+        $this->ticket(6, 10);
+        $this->database->run("UPDATE ticket SET state = CASE number WHEN 5 THEN 'done' ELSE 'skipped' END");
+        $jobs = new JobStore($this->database, new MockClock());
+        $jobs->finish($jobs->start($five, 'build', 1, '', 'codex', 'some-model', null, thread: 'mcp:9'), 'completed', ['summary' => 'Added the cart.', 'undone' => 'No tax.']);
+        $main = ['out' => ['defaultBranchRef' => ['name' => 'main']]];
+        $go = new GoStore($this->database);
+        $this->fake('gh', $main, $main, $main);
+        $this->fake('t3', self::reportThread(), self::summary(''));
+        $go->go($this->project, StopAt::Epic, 10);
+        $this->work();
+        $stop = $this->stop();
+        self::assertSame([StopAt::Project, null, true], [$stop?->kind, $stop?->summary, $stop?->isNow($go->get($this->project))]);
+        self::assertStringContainsString('The agent did not return a summary.', (string) $stop?->summaryProblem);
+        self::assertSame([], $go->get($this->project)->problems, 'The project is complete all the same.');
+
+        // You press Go again, and this time you pause while it is written.
+        $pause = \sprintf('php -r %s', escapeshellarg(\sprintf('(new PDO("sqlite:%s"))->exec("UPDATE project SET going = 0, go_change = go_change + 1");', $this->folder.'/data/ticket-runner.sqlite')));
+        $this->fake('gh', $main, $main, $main);
+        $this->fake('t3', self::reportThread(), ['run' => $pause] + self::summary('A shop.'), self::reportThread(), self::reportThread());
+        $go->go($this->project, StopAt::Epic, 10);
+        $this->work();
+        $stop = $this->stop();
+        self::assertSame(['A shop.', null, true], [$stop?->summary, $stop?->summaryProblem, $stop?->isNow($go->get($this->project))]);
+        $calls = (string) file_get_contents($this->folder.'/t3.calls');
+        self::assertStringContainsString('- #5 Ticket 5 (done): Added the cart. Not done: No tax.', $calls);
+        self::assertStringContainsString('- #6 Ticket 6 (skipped)', $calls);
+        self::assertStringContainsString('--branch","report\/5-2"', $calls);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function summary(string $text): array
+    {
+        return ['out' => ['threadId' => 'mcp:9', 'status' => 'completed', 'reply' => '', 'error' => null, 'output' => ['summary' => $text]]];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function reportThread(): array
+    {
+        return ['out' => ['thread' => ['threadId' => 'mcp:9', 'title' => '', 'status' => 'completed', 'branch' => 'report/5-1', 'worktreePath' => null]]];
     }
 
     public function testTheRunnerStopsAtTheEndOfTheEpic(): void
@@ -347,18 +402,18 @@ final class QueueRunCommandTest extends KernelTestCase
         self::assertSame(['Catalog', 'Cart'], array_column($notes->all($this->project), 'title'));
         self::assertStringContainsString('--branch","epics\/1-2"', (string) file_get_contents($this->folder.'/t3.calls'));
 
-        // The first issue is there already, without its label. No agent is asked again.
-        $this->fake('t3');
+        // The first issue is there already, without its label. No agent is asked for the epics again.
         $mark = $notes->all($this->project)[0]['mark'];
         $there = ['out' => [['number' => 10, 'body' => 'What there is. <!-- ticket-runner: '.$mark.' -->']]];
         // Then it wants to write the tickets, but you closed both epics.
-        $this->fake('gh', $there, ['out' => []], $there, ['out' => "https://github.com/example/shop/issues/11\n"], ['out' => []], self::issue(10, open: false), self::issue(11, open: false), $main);
+        $this->fake('gh', $there, ['out' => []], $there, ['out' => "https://github.com/example/shop/issues/11\n"], ['out' => []], self::issue(10, open: false), self::issue(11, open: false), $main, $main, $main);
+        $this->fake('t3', $thread = ['out' => ['thread' => ['threadId' => 'mcp:2', 'title' => '', 'status' => 'completed', 'branch' => 'epics/1-2', 'worktreePath' => null]]], self::summary('Nothing yet.'), $thread, $thread, $thread);
         $go->go($this->project, StopAt::Project, null);
         $this->work();
         self::assertSame([], $go->get($this->project)->problems);
         self::assertSame([['number' => 10, 'title' => 'Catalog'], ['number' => 11, 'title' => 'Cart']], $this->database->select('SELECT number, title FROM epic WHERE planned ORDER BY number'));
         self::assertSame([], $notes->all($this->project));
-        self::assertSame(['agent_failed', 'epics_written'], array_column(new TicketStore($this->database, new MockClock())->history($docs), 'event'));
+        self::assertSame(['agent_failed', 'epics_written', 'report_written'], array_column(new TicketStore($this->database, new MockClock())->history($docs), 'event'));
         self::assertStringContainsString('"repos\/example\/shop\/issues\/11\/labels","-f","labels[]=epic"', (string) file_get_contents($this->folder.'/gh.calls'));
     }
 

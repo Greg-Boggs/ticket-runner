@@ -347,7 +347,7 @@ final class ProjectControllerTest extends WebTestCase
         }
         $this->database->run("UPDATE ticket SET state = 'done'");
         $this->client->request('GET', '/projects/1/now');
-        self::assertSelectorTextSame('#go[disabled]', 'All done');
+        self::assertSelectorTextSame('#go', 'Write the report');
 
         $tickets = new TicketStore($this->database, new MockClock());
         $this->database->run("UPDATE ticket SET state = 'building' WHERE number < 4");

@@ -85,6 +85,7 @@ final readonly class Preview
             }
             $state = TicketState::from((string) $row['state']);
             $score = match ($step) {
+                AgentStep::Report => 0,
                 AgentStep::Docs, AgentStep::Epics, AgentStep::Tickets => 1,
                 // The first one that waits is the next one to be built.
                 AgentStep::Build => TicketState::Waiting === $state && $most < 1 ? 1 : 0,

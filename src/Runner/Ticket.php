@@ -56,7 +56,7 @@ final readonly class Ticket
     }
 
     /**
-     * The branch for writing the epics or the tickets of one. Nothing is pushed from it.
+     * The branch for writing the epics, the tickets of one, or the report. Nothing is pushed from it.
      */
     public function planningBranch(AgentStep $step, int $attempt): string
     {
@@ -68,6 +68,6 @@ final readonly class Ticket
      */
     public function owns(string $branch): bool
     {
-        return $branch === $this->branch() || 1 === preg_match(\sprintf('~^(?:review|epics|tickets)/%d-~', $this->number), $branch);
+        return $branch === $this->branch() || 1 === preg_match(\sprintf('~^(?:review|epics|tickets|report)/%d-~', $this->number), $branch);
     }
 }

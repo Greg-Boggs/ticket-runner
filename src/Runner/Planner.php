@@ -11,10 +11,10 @@ use App\Storage\TicketStore;
 use App\Ticket\TicketEvent;
 
 /**
- * Asks an agent about the whole project once its docs are merged.
+ * Asks an agent about the whole project, once its docs are merged or everything is.
  *
  * The agent only writes. The app makes the issues, so that a crash cannot make one twice. The job belongs to the
- * ticket for the docs, which is where you find its chat.
+ * ticket for the docs, or else to the first ticket. That is where you find its chat.
  */
 final readonly class Planner
 {

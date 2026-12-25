@@ -85,6 +85,11 @@ final class GoButtonTest extends TestCase
     {
         self::assertFalse($this->button->bar(1)->isOn);
         $this->tickets('10/1/done 10/2/skipped');
+        self::assertSame('Write the report', $this->button->bar(1)->choice(StopAt::Pr)->button, 'The last ticket may have been skipped after Go stopped.');
+        $reviews = new ReviewStore($this->database, new MockClock());
+        $reviews->save(1, StopAt::Project, 'abc');
+        self::assertTrue($this->button->bar(1)->isOn);
+        $reviews->report(1, 'A shop.', null);
         self::assertFalse($this->button->bar(1)->isOn);
         self::assertSame('All done', $this->button->bar(1)->choice(StopAt::Pr)->button);
         self::assertFalse($this->button->press(1, $this->button->bar(1)->token, StopAt::Pr, GoAction::Go));

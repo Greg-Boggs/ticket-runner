@@ -17,6 +17,7 @@ enum AgentStep: string
     case Review = 'review';
     case FixReview = 'fix_review';
     case FixConflict = 'fix_conflict';
+    case Report = 'report';
 
     public function label(): string
     {
@@ -29,6 +30,7 @@ enum AgentStep: string
             self::Review => 'Review the PR',
             self::FixReview => 'Fix the review',
             self::FixConflict => 'Fix a merge conflict',
+            self::Report => 'Write the report',
         };
     }
 
@@ -39,7 +41,7 @@ enum AgentStep: string
     {
         return match ($this) {
             self::FixTests, self::FixReview, self::FixConflict => true,
-            self::Docs, self::Epics, self::Tickets, self::Build, self::Review => false,
+            self::Docs, self::Epics, self::Tickets, self::Build, self::Review, self::Report => false,
         };
     }
 
@@ -64,6 +66,6 @@ enum AgentStep: string
      */
     public function followsBuild(): bool
     {
-        return $this->carriesOn() || $this->isAboutProject();
+        return $this->carriesOn() || $this->isAboutProject() || self::Report === $this;
     }
 }

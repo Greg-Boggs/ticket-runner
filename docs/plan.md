@@ -61,6 +61,7 @@ The label changes with the project:
 | PR is ready for review | Merge PR #351, start #290 |
 | Epic is complete | Start epic 4 |
 | No ticket is free to start | Look again. It asks GitHub whether the blockers are closed yet |
+| Every ticket is merged or skipped, and the report has no summary | Write the report |
 | Project is complete | All done (off) |
 | Any review, once you type notes | Send my changes back |
 
@@ -169,6 +170,12 @@ The app checks the answer before it makes anything:
 
 If anything is wrong, the project stops and says what. Each ticket becomes a sub-issue of its epic, and blockers become GitHub's own issue dependencies.
 
+## The report
+
+Once every ticket is merged or skipped, the review page is the report. The app counts the epics, PRs and skipped tickets from its own records, and lists what was skipped or left undone and which review findings were turned down, each with the reason.
+
+An agent then adds a short summary of what was built, how to use it and what is weak. It looks at the code, and does not only repeat what the other agents said. The report does not wait for it. If the summary fails, the page says why, and Go has another agent try.
+
 ## What happens to a ticket
 
 | State | The app does | Next |
@@ -193,6 +200,7 @@ If anything is wrong, the project stops and says what. Each ticket becomes a sub
 | Write the docs, build | PR number, short summary, how to try it, anything left undone |
 | Fix tests | Fixed, or not caused by this PR, with a reason |
 | Review | List of findings, each with severity, file, and what is wrong. May be empty |
+| Report | The summary |
 | Fix review | For each finding: fixed, or not fixed with a reason |
 
 The app does not take an agent's word for it. After each step it checks GitHub for the PR, the commit, the test results and the merge.

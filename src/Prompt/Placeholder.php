@@ -18,6 +18,7 @@ enum Placeholder: string
     case Computer = 'computer';
     case Ticket = 'ticket';
     case TicketText = 'ticket text';
+    case Work = 'work';
     case Repository = 'repository';
     case Branch = 'branch';
     case MainBranch = 'main branch';
@@ -41,6 +42,7 @@ enum Placeholder: string
             AgentStep::Build => [...$always, ...$names],
             AgentStep::FixTests => [self::Pr, self::TestLog, ...$always, ...$names, self::Commit],
             AgentStep::Review, AgentStep::FixConflict => [self::Pr, ...$always, ...$names, self::Commit],
+            AgentStep::Report => [self::Work, self::Repository, self::MainBranch, self::Plan],
             AgentStep::FixReview => [self::Pr, self::Findings, ...$always, ...$names, self::Commit],
         };
     }
@@ -63,6 +65,7 @@ enum Placeholder: string
             self::Computer => 'The operating system and the commands on this computer',
             self::Ticket => 'The ticket’s number, such as #289',
             self::TicketText => 'The ticket’s title and full text',
+            self::Work => 'Every ticket, with what its agent said about it',
             self::Repository => 'The repository’s name',
             self::Branch => 'The ticket’s branch',
             self::MainBranch => 'The branch that PRs merge into',

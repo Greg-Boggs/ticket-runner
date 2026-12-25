@@ -185,6 +185,21 @@ final class ReviewControllerTest extends WebTestCase
         self::assertSelectorTextSame('h1', 'Shop is complete');
         self::assertSelectorTextContains('#tests', 'GitHub has not said yet whether tests passed on the main branch');
         self::assertSelectorCount(2, 'details');
+        self::assertSelectorTextContains('body', '2 epics, ');
+        self::assertSelectorTextSame('#summary', 'There is no summary yet. Go has an agent write one.');
+        $this->database->run('UPDATE project SET going = 1');
+        $this->client->request('GET', '/projects/1/review/now');
+        self::assertSelectorTextContains('.notice', 'An agent is still writing the summary.');
+        self::assertSelectorNotExists('#summary');
+        self::assertSelectorExists('#declined');
+        $this->database->run('UPDATE project SET going = 0');
+        $this->reviews->report(1, null, 'The agent failed.');
+        $this->client->request('GET', '/projects/1/review/now');
+        self::assertSelectorTextSame('#summary', 'The agent failed.');
+        self::assertSelectorExists('#declined');
+        $this->reviews->report(1, 'A <b>shop</b>.', null);
+        $this->client->request('GET', '/projects/1/review/now');
+        self::assertSelectorTextSame('#summary', 'A <b>shop</b>.');
         self::assertSelectorCount(2, '#declined > li');
         self::assertSelectorTextContains('#declined', 'The agent never answered this one.');
 

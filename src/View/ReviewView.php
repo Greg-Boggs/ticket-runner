@@ -70,7 +70,7 @@ final readonly class ReviewView
             }
             $id = (int) $row['id'];
             $state = TicketState::from((string) $row['state']);
-            $epic = 0 === $number ? 'No epic' : \sprintf('Epic %d of %d: %s', (int) array_search($number, $numbers, true) + 1, \count($numbers), (string) $row['epic_title'] ?: '#'.$number);
+            $epic = 'docs' === $row['kind'] ? 'Project docs' : (0 === $number ? 'No epic' : \sprintf('Epic %d of %d: %s', (int) array_search($number, $numbers, true) + 1, \count($numbers), (string) $row['epic_title'] ?: '#'.$number));
             $ticket = [
                 'number' => (int) $row['number'],
                 'title' => (string) $row['title'],
@@ -89,8 +89,9 @@ final readonly class ReviewView
             }
             $merged += TicketState::Done === $state && null !== $row['pr_number'] ? 1 : 0;
             $result = $results[$id] ?? null;
-            $epics[$number] ??= ['number' => $number, 'title' => $epic, 'tickets' => []];
-            $epics[$number]['tickets'][] = $ticket + [
+            $key = 'docs' === $row['kind'] ? 'docs' : $number;
+            $epics[$key] ??= ['number' => $number, 'title' => $epic, 'tickets' => []];
+            $epics[$key]['tickets'][] = $ticket + [
                 'summary' => self::text($result, 'summary') ?: ($this->isFinishedByHand($id) ? 'You finished this one yourself.' : 'The agent did not say what it changed.'),
                 'notes' => self::text($fixes[$id] ?? null, 'summary'),
                 // Your notes can have changed how it works.
@@ -105,7 +106,7 @@ final readonly class ReviewView
             'title' => $title,
             'about' => StopAt::Pr === $stop->kind
                 ? 'The AI has reviewed it, and its findings are dealt with.'
-                : \sprintf('%d %s merged, %d %s skipped.', $merged, 1 === $merged ? 'PR' : 'PRs', \count($skipped), 1 === \count($skipped) ? 'ticket' : 'tickets'),
+                : \sprintf('%s%d %s merged, %d %s skipped.', StopAt::Project === $stop->kind && [] !== $numbers ? \sprintf('%d %s, ', \count($numbers), 1 === \count($numbers) ? 'epic' : 'epics') : '', $merged, 1 === $merged ? 'PR' : 'PRs', \count($skipped), 1 === \count($skipped) ? 'ticket' : 'tickets'),
             'epics' => array_values($epics),
             'skipped' => $skipped,
         ];

@@ -135,8 +135,9 @@ final readonly class QueueView
                 $blockers[] = $blocker;
             }
         }
-        // The ticket for the docs is done by then, and stands for the project.
-        $isPlanning = null !== $job && AgentStep::from((string) $job['step'])->isPlanning() && null === $job['ended_at'];
+        // The first ticket is done by then, and stands for the project.
+        $step = null === $job || null !== $job['ended_at'] ? null : AgentStep::from((string) $job['step']);
+        $isPlanning = \in_array($step, [AgentStep::Epics, AgentStep::Tickets, AgentStep::Report], true);
         $rules = new TicketRules(stopAtEachPr: true);
         $try = null === $view ? '' : ', try '.$view->attempt;
 
@@ -149,7 +150,7 @@ final readonly class QueueView
                 \in_array($state, [TicketState::Waiting, TicketState::Stuck, TicketState::Done, TicketState::Skipped], true) => $state->value,
                 default => $isRunning ? 'running' : 'stopped',
             },
-            'about' => $isPlanning ? 'Creating the '.$view->step.$try : ucfirst(match ($state) {
+            'about' => $isPlanning ? (AgentStep::Report === $step ? 'Writing' : 'Creating').' the '.$view->step.$try : ucfirst(match ($state) {
                 TicketState::Waiting => [] === $blockers ? '' : 'blocked by '.implode(', ', $blockers),
                 TicketState::Building, TicketState::Reviewing, TicketState::FixingReview => JobView::words($state->value).$try,
                 TicketState::FixingTests => \sprintf('fixing tests, try %d of %d', $row['test_fixes'], $rules->maxTestFixes),

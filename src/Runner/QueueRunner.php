@@ -40,6 +40,7 @@ final readonly class QueueRunner
         private NewTickets $newTickets,
         private EpicsStep $epics,
         private TicketsStep $epicTickets,
+        private ReportStep $report,
         private Git $git,
         private ClockInterface $clock,
     ) {
@@ -206,11 +207,33 @@ final readonly class QueueRunner
         match ($end->reason) {
             QueueEndReason::ReadyForYou => null === $end->ticket?->testedCommit ? null : $this->reviews->save($projectId, StopAt::Pr, $end->ticket->testedCommit, ticketId: $end->ticket->id),
             QueueEndReason::EpicComplete => $this->reviews->save($projectId, StopAt::Epic, $this->latest($projectId), epic: $orders->epic()),
-            QueueEndReason::Finished => $this->reviews->save($projectId, StopAt::Project, $this->latest($projectId)),
+            QueueEndReason::Finished => $this->report($projectId, $orders),
             default => null,
         };
 
         return $end;
+    }
+
+    /**
+     * The report is there at once, and an agent adds a summary to it. Not after Pause, but then Go offers to do that part.
+     */
+    private function report(int $projectId, Orders $orders): void
+    {
+        $commit = $this->latest($projectId);
+        $before = $this->reviews->find($projectId);
+        if (null !== $before?->summary && StopAt::Project === $before->kind && $before->commit === $commit && $before->change === $this->go->get($projectId)->change) {
+            return;
+        }
+        $this->reviews->save($projectId, StopAt::Project, $commit);
+        if (!$orders->mayGoOn()) {
+            return;
+        }
+        $this->go->busy($projectId, true);
+        try {
+            $this->report->write($this->tickets->get((int) $this->projects->tickets($projectId)[0]['id']));
+        } finally {
+            $this->go->busy($projectId, false);
+        }
     }
 
     /**
