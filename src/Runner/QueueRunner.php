@@ -6,6 +6,9 @@ namespace App\Runner;
 
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
+use App\Go\Orders;
+use App\Go\StopAt;
+use App\Storage\GoStore;
 use App\Storage\ProjectStore;
 use App\Storage\TicketStore;
 use App\Ticket\TicketState;
@@ -13,6 +16,8 @@ use Symfony\Component\Clock\ClockInterface;
 
 /**
  * Works through a project's tickets one at a time, epic by epic, and skips a ticket until its blockers are closed.
+ *
+ * If it is to stop at the end of an epic, it starts nothing outside that epic.
  */
 final readonly class QueueRunner
 {
@@ -25,35 +30,43 @@ final readonly class QueueRunner
         private TicketRunner $runner,
         private StuckTickets $stuck,
         private GitHub $gitHub,
+        private GoStore $go,
         private ClockInterface $clock,
     ) {
     }
 
     /**
      * @param callable(Ticket): void $onChange called after every saved change
-     * @param bool                   $merge    merge each PR once it passes, and do not stop for you to look at it
      */
-    public function run(int $projectId, callable $onChange, bool $merge = false): QueueEnd
+    public function run(int $projectId, callable $onChange, Orders $orders): QueueEnd
     {
         while (true) {
+            if (!$orders->mayGoOn()) {
+                return new QueueEnd(QueueEndReason::Paused);
+            }
             try {
                 $this->stuck->label($projectId);
             } catch (GitHubException) {
                 // A label is no reason to stop. It is tried again after the next ticket.
             }
-            $next = $this->next($projectId, $merge);
+            $next = $this->next($projectId, $orders);
             if ($next instanceof QueueEnd) {
                 return $next;
             }
             // A ticket that gets stuck is set aside, and the others carry on.
-            $this->runner->run($next, $onChange, approved: $merge, stopAtEachPr: !$merge);
+            $this->go->busy($projectId, true);
+            try {
+                $this->runner->run($next, $onChange, $orders, approved: StopAt::Pr !== $orders->stopAt());
+            } finally {
+                $this->go->busy($projectId, false);
+            }
         }
     }
 
     /**
      * The id of the ticket to work on now, or why there is none.
      */
-    private function next(int $projectId, bool $merge): int|QueueEnd
+    private function next(int $projectId, Orders $orders): int|QueueEnd
     {
         $repository = $this->projects->repository($projectId);
         $rows = $this->projects->tickets($projectId);
@@ -78,7 +91,16 @@ final readonly class QueueRunner
         }
         foreach ($rows as $row) {
             if (TicketState::ReadyForYou->value === $row['state']) {
-                return $merge ? (int) $row['id'] : new QueueEnd(QueueEndReason::ReadyForYou, $this->tickets->get((int) $row['id']));
+                return StopAt::Pr !== $orders->stopAt() ? (int) $row['id'] : new QueueEnd(QueueEndReason::ReadyForYou, $this->tickets->get((int) $row['id']));
+            }
+        }
+
+        $epic = StopAt::Epic === $orders->stopAt() ? $orders->epic() : null;
+        if (null !== $epic) {
+            $all = $rows;
+            $rows = array_values(array_filter($rows, static fn (array $row): bool => $epic === (int) $row['epic_number']));
+            if (array_all($rows, static fn (array $row): bool => TicketState::from((string) $row['state'])->isOver())) {
+                return new QueueEnd(array_all($all, static fn (array $row): bool => TicketState::from((string) $row['state'])->isOver()) ? QueueEndReason::Finished : QueueEndReason::EpicComplete);
             }
         }
 
@@ -106,7 +128,7 @@ final readonly class QueueRunner
             $this->clock->sleep(3);
         }
 
-        $problems = [...self::stuck($rows, array_keys($states, TicketState::Stuck, true)), ...self::problems($states, $closed, $blockers)];
+        $problems = [...self::stuck($rows, array_map(static fn (array $row): int => (int) $row['number'], array_values(array_filter($rows, static fn (array $row): bool => TicketState::Stuck->value === $row['state'])))), ...self::problems($states, $closed, $blockers)];
 
         return new QueueEnd([] === $problems ? QueueEndReason::Finished : QueueEndReason::Blocked, problems: $problems);
     }

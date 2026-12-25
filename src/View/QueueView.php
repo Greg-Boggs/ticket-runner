@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\View;
 
 use App\Runner\RunnerLock;
-use App\Runner\StuckInARow;
+use App\Storage\GoStore;
 use App\Storage\JobStore;
 use App\Storage\ProjectStore;
 use App\Storage\TicketStore;
@@ -24,17 +24,19 @@ final readonly class QueueView
         private TicketStore $tickets,
         private JobStore $jobs,
         private RunnerLock $lock,
+        private GoStore $go,
     ) {
     }
 
     /**
-     * @return array{epics: list<array{number: int, title: string, tickets: list<array<string, mixed>>, done: int, complete: bool}>, isRunning: bool, isFinished: bool, undecided: list<int>, now: string}
+     * @return array{epics: list<array{number: int, title: string, tickets: list<array<string, mixed>>, done: int, complete: bool}>, isAlive: bool, isRunning: bool, now: string}
      */
     public function of(int $projectId): array
     {
         $rows = $this->projects->tickets($projectId);
         $jobs = $this->jobs->latest($projectId);
-        $isRunning = $this->lock->isHeld();
+        $isAlive = $this->lock->isHeld();
+        $isRunning = $isAlive && $this->go->get($projectId)->busy;
         $done = [];
         foreach ($rows as $row) {
             if (TicketState::Done->value === $row['state']) {
@@ -44,7 +46,6 @@ final readonly class QueueView
 
         $epics = [];
         $now = '';
-        $finished = 0;
         foreach ($rows as $row) {
             $state = TicketState::from((string) $row['state']);
             $ticket = $this->ticket($row, $state, $jobs[(int) $row['id']] ?? null, $isRunning, $done);
@@ -53,9 +54,7 @@ final readonly class QueueView
             $epics[$number]['tickets'][] = $ticket;
             $epics[$number]['done'] += TicketState::Done === $state ? 1 : 0;
             // A stuck ticket never counts as complete. You have to decide on it first.
-            $isOver = TicketState::Done === $state || TicketState::Skipped === $state;
-            $epics[$number]['complete'] = $epics[$number]['complete'] && $isOver;
-            $finished += $isOver ? 1 : 0;
+            $epics[$number]['complete'] = $epics[$number]['complete'] && $state->isOver();
             if ($state->needsRunner() || ('' === $now && TicketState::ReadyForYou === $state)) {
                 $now = \sprintf('#%d: %s', $ticket['number'], $ticket['about']);
             }
@@ -63,9 +62,8 @@ final readonly class QueueView
 
         return [
             'epics' => array_values($epics),
+            'isAlive' => $isAlive,
             'isRunning' => $isRunning,
-            'isFinished' => $finished === \count($rows),
-            'undecided' => StuckInARow::find($this->tickets->projectHistory($projectId)),
             'now' => '' === $now ? \sprintf('%d of %d tickets done', \count($done), \count($rows)) : $now,
         ];
     }

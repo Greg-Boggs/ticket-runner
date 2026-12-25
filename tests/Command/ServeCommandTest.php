@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Tests\Command;
 
+use App\Runner\RunnerLock;
+use App\Storage\DataFolder;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
@@ -40,12 +42,19 @@ final class ServeCommandTest extends TestCase
             self::assertStringContainsString('No projects yet.', (string) $page);
             self::assertFileExists($this->folder.'/ticket-runner.sqlite');
 
+            $lock = new RunnerLock(new DataFolder($this->folder));
+            for ($try = 0; $try < 100 && !$lock->isHeld(); ++$try) {
+                usleep(100_000);
+            }
+            self::assertTrue($lock->isHeld(), 'It starts the runner too.');
+
             // 127.0.0.2 is this computer too, but another address. A server on every address would answer there.
             self::assertFalse(@stream_socket_client('tcp://127.0.0.2:'.$port, timeout: 2));
         } finally {
-            $server->stop(3, \SIGINT);
+            $server->signal(\SIGTERM);
+            $server->wait();
         }
-        usleep(300_000);
+        self::assertFalse(new RunnerLock(new DataFolder($this->folder))->isHeld(), 'The runner stops with the command.');
         self::assertFalse(@stream_socket_client('tcp://127.0.0.1:'.$port, timeout: 2), 'The web server stops with the command.');
     }
 }

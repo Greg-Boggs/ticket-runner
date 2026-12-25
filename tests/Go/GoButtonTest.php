@@ -1,0 +1,145 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Tests\Go;
+
+use App\Go\GoAction;
+use App\Go\GoButton;
+use App\Go\StopAt;
+use App\Storage\Database;
+use App\Storage\DataFolder;
+use App\Storage\GoStore;
+use App\Storage\ProjectStore;
+use App\Storage\TicketStore;
+use App\Ticket\TicketMachine;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Filesystem\Filesystem;
+
+final class GoButtonTest extends TestCase
+{
+    private string $folder;
+    private Database $database;
+    private GoStore $store;
+    private GoButton $button;
+    private ProjectStore $projects;
+
+    protected function setUp(): void
+    {
+        $this->folder = sys_get_temp_dir().'/ticket-runner-test-'.bin2hex(random_bytes(6));
+        $this->database = new Database(new DataFolder($this->folder), __DIR__.'/../../migrations');
+        $this->projects = new ProjectStore($this->database, new MockClock());
+        $this->store = new GoStore($this->database);
+        $this->button = new GoButton($this->database, $this->store, $this->projects, new TicketStore($this->database, new MockClock()), new TicketMachine());
+        $this->projects->add('Shop', 'example/shop', '/shop', 'someone');
+    }
+
+    protected function tearDown(): void
+    {
+        (new Filesystem())->remove($this->folder);
+    }
+
+    /**
+     * Each ticket is written as epic, number, state and what blocks it.
+     *
+     * @return iterable<string, array{string, array{string, string, string}}>
+     */
+    public static function labels(): iterable
+    {
+        yield 'a new project' => ['10/1/waiting 20/2/waiting', ['Start epic 1', 'Start epic 1', 'Start epic 1']];
+        yield 'in the middle of an epic' => ['10/1/done 10/2/waiting', ['Start #2', 'Start #2', 'Start #2']];
+        yield 'an epic is complete' => ['10/1/done 10/2/skipped 20/3/waiting', ['Start epic 2', 'Start epic 2', 'Start epic 2']];
+        yield 'paused' => ['10/1/fixing_tests 10/2/waiting', ['Carry on with #1', 'Carry on with #1', 'Carry on with #1']];
+        yield 'paused before a merge' => ['10/1/merging 10/2/waiting', ['Merge PR #101', 'Merge PR #101', 'Merge PR #101']];
+        yield 'a PR is ready' => ['10/1/ready_for_you 10/2/waiting/1', ['Merge PR #101, start #2', 'Merge PR #101, start #2', 'Merge PR #101, start #2']];
+        yield 'the last PR of an epic is ready' => ['10/1/ready_for_you 20/2/waiting', ['Merge PR #101, start #2', 'Merge PR #101', 'Merge PR #101, start #2']];
+        yield 'blocked tickets are not next' => ['10/1/ready_for_you 10/2/waiting/9 10/3/waiting', ['Merge PR #101, start #3', 'Merge PR #101, start #3', 'Merge PR #101, start #3']];
+        yield 'everything is blocked' => ['10/1/stuck 10/2/waiting/1', ['Look again', 'Look again', 'Look again']];
+        yield 'without epics' => ['0/1/waiting', ['Start #1', 'Start #1', 'Start #1']];
+    }
+
+    /**
+     * @param array{string, string, string} $labels
+     */
+    #[DataProvider('labels')]
+    public function testTheButtonSaysWhatItWillDo(string $tickets, array $labels): void
+    {
+        $this->tickets($tickets);
+        $bar = $this->button->bar(1);
+        self::assertTrue($bar->isOn);
+        self::assertSame($labels, array_map(static fn (StopAt $stopAt): string => $bar->choice($stopAt)->button, StopAt::cases()));
+    }
+
+    public function testTheButtonIsOffWhenThereIsNothingToDo(): void
+    {
+        self::assertFalse($this->button->bar(1)->isOn);
+        $this->tickets('10/1/done 10/2/skipped');
+        self::assertFalse($this->button->bar(1)->isOn);
+        self::assertSame('All done', $this->button->bar(1)->choice(StopAt::Pr)->button);
+        self::assertFalse($this->button->press(1, $this->button->bar(1)->token, StopAt::Pr, GoAction::Go));
+    }
+
+    public function testGoMergesOnlyThePullRequestThatThePageShowed(): void
+    {
+        $this->tickets('10/1/ready_for_you 10/2/waiting');
+        $token = $this->button->bar(1)->token;
+        self::assertSame('ready_for_you waiting', $this->states());
+
+        self::assertTrue($this->button->press(1, $token, StopAt::Pr, GoAction::Go));
+        self::assertSame('merging waiting', $this->states());
+
+        // The runner merged it, and the next PR is ready. The old page and a second click cannot merge that one.
+        $this->store->stopped(1, $this->store->get(1)->change, []);
+        $this->database->run("UPDATE ticket SET state = CASE number WHEN 1 THEN 'done' ELSE 'ready_for_you' END");
+        self::assertFalse($this->button->press(1, $token, StopAt::Pr, GoAction::Go));
+        self::assertSame('done ready_for_you', $this->states());
+    }
+
+    public function testChangingTheStoppingPointAndPausingMergeNothing(): void
+    {
+        $this->tickets('10/1/testing 20/2/waiting');
+        self::assertFalse($this->button->press(1, $this->button->bar(1)->token, StopAt::Pr, GoAction::Pause), 'It is not going.');
+        self::assertTrue($this->button->press(1, $this->button->bar(1)->token, StopAt::Pr, GoAction::Go));
+        $bar = $this->button->bar(1);
+        self::assertSame('Pause', $bar->choice(StopAt::Pr)->button);
+        $this->database->run("UPDATE ticket SET state = 'ready_for_you' WHERE number = 1");
+
+        self::assertTrue($this->button->press(1, $bar->token, StopAt::Epic, GoAction::Change));
+        self::assertSame([StopAt::Epic, 10], [$this->store->get(1)->stopAt, $this->store->get(1)->epic]);
+        self::assertStringContainsString('every PR in epic 1 is merged', $this->button->bar(1)->choice(StopAt::Epic)->sentence);
+        self::assertTrue($this->button->press(1, $bar->token, StopAt::Epic, GoAction::Pause));
+        self::assertFalse($this->store->get(1)->going);
+        self::assertSame('ready_for_you waiting', $this->states());
+    }
+
+    public function testTheRunnerCannotOverwriteAChoiceItHasNotSeen(): void
+    {
+        $this->store->go(1, StopAt::Pr, null);
+        $seen = $this->store->get(1)->change;
+        $this->store->go(1, StopAt::Project, null);
+        $this->store->stopped(1, $seen, ['Old news.']);
+        self::assertTrue($this->store->get(1)->going);
+        self::assertSame([], $this->store->get(1)->problems);
+    }
+
+    private function tickets(string $tickets): void
+    {
+        foreach (explode(' ', $tickets) as $ticket) {
+            [$epic, $number, $state, $blocker] = [...explode('/', $ticket), null];
+            $this->projects->addTicket(1, (int) $number, 'Ticket '.$number, '0' === $epic ? null : (int) $epic);
+            $this->database->run('UPDATE ticket SET state = :state, pr_number = 100 + number, blocked_by = :blocked WHERE number = :number', [
+                'state' => $state, 'number' => (int) $number, 'blocked' => null === $blocker ? '[]' : '["#'.$blocker.'"]',
+            ]);
+            if ('stuck' === $state) {
+                $this->database->run("UPDATE ticket SET stuck_reason = 'no_tests', stuck_in = 'testing' WHERE number = :number", ['number' => (int) $number]);
+            }
+        }
+    }
+
+    private function states(): string
+    {
+        return implode(' ', array_column($this->database->select('SELECT state FROM ticket ORDER BY number'), 'state'));
+    }
+}

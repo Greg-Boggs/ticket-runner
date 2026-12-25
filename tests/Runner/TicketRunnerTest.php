@@ -6,6 +6,8 @@ namespace App\Tests\Runner;
 
 use App\Git\Git;
 use App\GitHub\GitHub;
+use App\Go\FixedOrders;
+use App\Go\StopAt;
 use App\Runner\AgentPaused;
 use App\Runner\AgentStep;
 use App\Runner\AgentWork;
@@ -820,7 +822,7 @@ final class TicketRunnerTest extends TestCase
                 if ($until === $ticket->progress->state) {
                     throw new \UnexpectedValueException('Far enough');
                 }
-            }, $approved);
+            }, new FixedOrders(StopAt::Pr), $approved);
         } catch (\UnexpectedValueException) {
             return $tickets->get($this->ticket);
         }

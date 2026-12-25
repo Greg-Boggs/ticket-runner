@@ -20,6 +20,14 @@ enum TicketState: string
     case Skipped = 'skipped';
 
     /**
+     * Whether nothing more will ever happen to the ticket. A stuck one still waits for you.
+     */
+    public function isOver(): bool
+    {
+        return self::Done === $this || self::Skipped === $this;
+    }
+
+    /**
      * Whether nothing more happens to the ticket unless the runner is on.
      */
     public function needsRunner(): bool

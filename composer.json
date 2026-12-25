@@ -9,6 +9,7 @@
         "php": ">=8.5",
         "ext-ctype": "*",
         "ext-iconv": "*",
+        "ext-pcntl": "*",
         "ext-pdo_sqlite": "*",
         "symfony/clock": "8.2.*",
         "symfony/console": "8.2.*",

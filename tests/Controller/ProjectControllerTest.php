@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Tests\Controller;
 
+use App\Go\StopAt;
 use App\Runner\Happening;
 use App\Runner\RunnerLock;
 use App\Storage\Database;
 use App\Storage\DataFolder;
+use App\Storage\GoStore;
 use App\Storage\JobStore;
 use App\Storage\ProjectStore;
 use App\Storage\TicketStore;
@@ -214,19 +216,25 @@ final class ProjectControllerTest extends WebTestCase
         self::assertSame(3, $page->filter('section li')->eq(2)->filter('button[name=choice]')->count());
         self::assertSame('Waiting #6 Ticket 6 Blocked by #5, Other/repo#9', $rows[3], 'A blocker that is done here is not one any more.');
         self::assertSame('Waiting #7 Ticket 7', $rows[4]);
-        self::assertSelectorTextContains('#now .notice', 'queue:run 1');
+        self::assertSelectorNotExists('#now .notice');
+        self::assertSelectorTextSame('#go', 'Carry on with #4');
         self::assertSelectorExists('[data-say="#4: Fixing tests, try 2 of 3"]');
 
         $lock = new RunnerLock(new DataFolder($this->folder.'/data'));
         $lock->acquire();
+        $go = new GoStore($this->database);
+        $go->busy($project, true);
         $page = $this->client->request('GET', '/projects/1/now');
         $lock->release();
         self::assertStringStartsWith('Running #4', $page->filter('section li')->eq(1)->text());
-        self::assertSelectorNotExists('.notice');
+        self::assertSelectorTextContains('.notice', 'Pausing.');
 
         $this->fake('gh', ['out' => []]);
+        $go->stopped($project, $go->get($project)->change, ['#5 is stuck: agent asked question.']);
         $this->client->request('GET', '/projects/1');
+        self::assertSelectorTextContains('#now .notice li', '#5 is stuck');
         $this->client->submitForm('skip-5');
+        self::assertSame([], $go->get($project)->problems);
         self::assertResponseRedirects('/projects/1', 303);
         self::assertSame([['state' => 'skipped']], $this->database->select('SELECT state FROM ticket WHERE number = 5'));
     }
@@ -239,7 +247,7 @@ final class ProjectControllerTest extends WebTestCase
         }
         $this->database->run("UPDATE ticket SET state = 'done'");
         $this->client->request('GET', '/projects/1/now');
-        self::assertSelectorTextSame('.state', 'Every ticket is done or skipped.');
+        self::assertSelectorTextSame('#go[disabled]', 'All done');
 
         $tickets = new TicketStore($this->database, new MockClock());
         $this->database->run("UPDATE ticket SET state = 'building' WHERE number < 4");
@@ -248,13 +256,48 @@ final class ProjectControllerTest extends WebTestCase
         }
         $this->client->request('GET', '/projects/1/now');
         self::assertSelectorNotExists('details.epic');
-        self::assertSelectorTextContains('.notice', 'Decide on #1, #2, #3 first.');
+        self::assertSelectorTextSame('#go[disabled]', 'Decide on 3 tickets first');
+    }
+
+    public function testPressingGo(): void
+    {
+        $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->projects->addTicket($project, 6, 'Six', null);
+        $go = new GoStore($this->database);
+
+        $page = $this->client->request('GET', '/projects/1');
+        self::assertSame('Start #6', $page->filter('#go')->text());
+        self::assertSame(['pr', 'epic', 'project'], $page->filter('#until option')->each(static fn ($option): string => (string) $option->attr('value')));
+        $old = $page->selectButton('go')->form(['until' => 'pr']);
+
+        $this->client->submit($old);
+        self::assertResponseRedirects('/projects/1', 303);
+        self::assertSame([true, StopAt::Pr], [$go->get($project)->going, $go->get($project)->stopAt]);
+        $change = $go->get($project)->change;
+
+        $this->client->submit($old);
+        self::assertResponseRedirects('/projects/1?moved=1', 303);
+        self::assertSame($change, $go->get($project)->change, 'A second click changes nothing.');
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('main > .notice', 'things had moved on');
+        self::assertSelectorTextContains('#now .notice', 'the runner is not on');
+
+        $this->client->submitForm('change', ['until' => 'project']);
+        self::assertSame([true, StopAt::Project], [$go->get($project)->going, $go->get($project)->stopAt]);
+        $this->client->request('GET', '/projects/1');
+        $this->client->submitForm('Pause');
+        self::assertFalse($go->get($project)->going);
+
+        $this->client->request('POST', '/projects/1/go', ['action' => 'go', 'until' => 'never']);
+        self::assertResponseStatusCodeSame(400);
     }
 
     public function testAnotherWebsiteCannotSendAForm(): void
     {
         foreach (['cross-site', 'same-site', 'none', ''] as $from) {
             $this->client->request('POST', '/projects/new', ['name' => 'Shop'], server: ['HTTP_SEC_FETCH_SITE' => $from]);
+            self::assertResponseStatusCodeSame(403);
+            $this->client->request('POST', '/projects/1/go', ['action' => 'go'], server: ['HTTP_SEC_FETCH_SITE' => $from]);
             self::assertResponseStatusCodeSame(403);
         }
     }

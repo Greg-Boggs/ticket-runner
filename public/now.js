@@ -2,37 +2,64 @@
 const now = document.getElementById('now');
 const lost = document.getElementById('lost');
 const said = document.getElementById('said');
-let shown = null;
+const shown = new Map();
 let timer = 0;
 
 const state = () => now.querySelector('[data-say]')?.dataset.say;
 
+// The page comes in parts, so a change in one does not disturb what you are doing in another.
 function show(html) {
     const before = state();
-    const open = [...now.querySelectorAll('details[open]')].map(details => details.id);
-    const focused = now.contains(document.activeElement) ? document.activeElement.closest('[id], [href], details') : null;
-    const find = !focused || focused === now ? null
+    const fresh = document.createElement('template');
+    fresh.innerHTML = html;
+    for (const next of fresh.content.querySelectorAll('[data-part]')) {
+        const name = next.dataset.part;
+        const part = now.querySelector(`[data-part="${name}"]`);
+        const text = next.outerHTML;
+        // Replacing an open menu would close it. It can wait until you are done with it.
+        if (!part || shown.get(name) === text || part.contains(document.activeElement) && document.activeElement.matches('select')) {
+            continue;
+        }
+        shown.set(name, text);
+        replace(part, next);
+    }
+    // Screen readers hear about a new state, and not about every small change.
+    if (state() !== before) {
+        said.textContent = state();
+    }
+}
+
+function replace(part, next) {
+    const open = [...part.querySelectorAll('details[open]')].map(details => details.id);
+    const focused = part.contains(document.activeElement) ? document.activeElement.closest('[id], [href], details') : null;
+    const find = !focused || !part.contains(focused) ? null
         : focused.id ? `#${focused.id}${focused.matches('details') ? ' > summary' : ''}`
         : `[href="${CSS.escape(focused.getAttribute('href'))}"]`;
+    const typed = [...part.querySelectorAll('textarea')].map(({ id, value, selectionStart, selectionEnd }) => ({ id, value, selectionStart, selectionEnd }));
+    const picked = [...part.querySelectorAll('select')].filter(menu => !menu.selectedOptions[0]?.defaultSelected).map(({ id, value }) => ({ id, value }));
 
-    const typed = [...now.querySelectorAll('textarea')].map(({ id, value, selectionStart, selectionEnd }) => ({ id, value, selectionStart, selectionEnd }));
-
-    now.innerHTML = html;
-    for (const { id, ...was } of typed) {
+    part.replaceWith(next);
+    for (const { id, ...was } of [...typed, ...picked]) {
         const box = document.getElementById(id);
         if (box) {
             Object.assign(box, was);
         }
     }
+    say();
     for (const id of open) {
         document.getElementById(id)?.setAttribute('open', '');
     }
     if (find) {
-        now.querySelector(find)?.focus({ preventScroll: true });
+        next.querySelector(find)?.focus({ preventScroll: true });
     }
-    // Screen readers hear about a new state, and not about every small change.
-    if (state() !== before) {
-        said.textContent = state();
+}
+
+// The server wrote what the button and the sentence say for each choice.
+function say() {
+    const pick = document.getElementById('until')?.selectedOptions[0];
+    if (pick) {
+        document.getElementById('go').textContent = pick.dataset.button;
+        document.getElementById('says').textContent = pick.dataset.says;
     }
 }
 
@@ -46,12 +73,7 @@ async function check() {
         if (!answer.ok) {
             throw new Error(answer.statusText);
         }
-        const html = await answer.text();
-        if (html !== shown) {
-            // The first answer is what the page already shows, unless something just changed. Showing it again does no harm.
-            show(html);
-            shown = html;
-        }
+        show(await answer.text());
         lost.hidden = true;
     } catch {
         lost.hidden = false;
@@ -60,5 +82,8 @@ async function check() {
     timer = setTimeout(check, 2000);
 }
 
+now.addEventListener('change', say);
 document.addEventListener('visibilitychange', check);
+// A browser can bring back an earlier choice when you reload.
+say();
 timer = setTimeout(check, 2000);

@@ -6,6 +6,8 @@ namespace App\Command;
 
 use App\Git\GitException;
 use App\GitHub\GitHubException;
+use App\Go\FixedOrders;
+use App\Go\StopAt;
 use App\Runner\CannotContinue;
 use App\Runner\QueueEndReason;
 use App\Runner\QueueRunner;
@@ -34,7 +36,7 @@ final readonly class QueueRunCommand
     ): int {
         try {
             $this->lock->acquire();
-            $end = $this->queue->run($project, $this->progress->to($io), $merge);
+            $end = $this->queue->run($project, $this->progress->to($io), new FixedOrders($merge ? StopAt::Project : StopAt::Pr));
         } catch (CannotContinue|GitHubException|GitException|T3Exception $e) {
             $io->error($e->getMessage());
 
@@ -47,6 +49,9 @@ final readonly class QueueRunCommand
             case QueueEndReason::Finished:
                 $io->success('Every chosen ticket is done.');
 
+                return Command::SUCCESS;
+            case QueueEndReason::EpicComplete:
+            case QueueEndReason::Paused:
                 return Command::SUCCESS;
             case QueueEndReason::ReadyForYou:
                 $io->success(\sprintf('#%d is ready for you. Look at PR #%d, then merge it with: ticket:run %d %1$d --merge', $end->ticket->number ?? 0, $end->ticket->prNumber ?? 0, $project));

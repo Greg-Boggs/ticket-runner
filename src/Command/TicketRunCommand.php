@@ -7,6 +7,8 @@ namespace App\Command;
 use App\Git\GitException;
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
+use App\Go\FixedOrders;
+use App\Go\StopAt;
 use App\Runner\CannotContinue;
 use App\Runner\RunnerLock;
 use App\Runner\StuckTickets;
@@ -46,7 +48,7 @@ final readonly class TicketRunCommand
                 $found = $this->gitHub->issue($this->projects->repository($project), $issue);
                 $id = $this->projects->addTicket($project, $issue, $found->title, $found->parent);
             }
-            $ticket = $this->runner->run($id, $this->progress->to($io), $merge);
+            $ticket = $this->runner->run($id, $this->progress->to($io), new FixedOrders(StopAt::Pr), $merge);
             $this->stuck->label($project);
         } catch (CannotContinue|GitHubException|GitException|T3Exception $e) {
             $io->error($e->getMessage());
