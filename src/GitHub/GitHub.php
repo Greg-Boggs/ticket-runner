@@ -326,6 +326,23 @@ final readonly class GitHub
         $this->output($repository, $command, $text."\n\n".$mark);
     }
 
+    /**
+     * GitHub creates the label if the repository does not have it.
+     */
+    public function addLabel(Repository $repository, int $issue, string $label): void
+    {
+        $this->output($repository, ['api', '--method', 'POST', \sprintf('repos/%s/issues/%d/labels', $repository->name, $issue), '-f', 'labels[]='.$label]);
+    }
+
+    public function removeLabel(Repository $repository, int $issue, string $label): void
+    {
+        $process = $this->run($repository, ['api', '--method', 'DELETE', \sprintf('repos/%s/issues/%d/labels/%s', $repository->name, $issue, rawurlencode($label))]);
+        // Someone may have taken it off already.
+        if (!$process->isSuccessful() && !str_contains($process->getErrorOutput(), 'Label does not exist')) {
+            throw new GitHubException(trim($process->getErrorOutput()) ?: 'gh failed without saying why.');
+        }
+    }
+
     public function closeIssue(Repository $repository, int $number): void
     {
         $this->output($repository, ['issue', 'close', (string) $number, '--repo', $repository->name]);

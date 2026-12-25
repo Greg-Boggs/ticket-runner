@@ -70,7 +70,8 @@ final class TicketMachine
                 default => $this->agentStopped($now, $event),
             },
             TicketState::Stuck => match ($event) {
-                TicketEvent::YouRetried => $this->retry($now),
+                TicketEvent::YouRetried => $this->retry($now, false),
+                TicketEvent::YouSentNotes => $this->retry($now, true),
                 TicketEvent::YouSkipped => $this->enter($now, TicketState::Skipped),
                 TicketEvent::YouFinishedByHand => $this->enter($now, TicketState::Done),
                 default => throw new InvalidTransition($now->state, $event),
@@ -122,10 +123,14 @@ final class TicketMachine
 
     /**
      * Goes back to where the ticket got stuck with fresh attempts. A review that already happened still counts.
+     * No agent works on the tests or the merge, so there your notes go to the one that built the ticket.
      */
-    private function retry(TicketProgress $now): Step
+    private function retry(TicketProgress $now, bool $withNotes): Step
     {
         $state = $now->stuckIn ?? throw new \LogicException('A stuck ticket always records where it got stuck.');
+        if ($withNotes && \in_array($state, [TicketState::Testing, TicketState::Merging], true)) {
+            $state = TicketState::FixingReview;
+        }
 
         return $this->enter(new TicketProgress(
             state: $state,

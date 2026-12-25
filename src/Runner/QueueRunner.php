@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Runner;
 
 use App\GitHub\GitHub;
+use App\GitHub\GitHubException;
 use App\Storage\ProjectStore;
 use App\Storage\TicketStore;
 use App\Ticket\TicketState;
@@ -22,6 +23,7 @@ final readonly class QueueRunner
         private ProjectStore $projects,
         private TicketStore $tickets,
         private TicketRunner $runner,
+        private StuckTickets $stuck,
         private GitHub $gitHub,
         private ClockInterface $clock,
     ) {
@@ -34,14 +36,17 @@ final readonly class QueueRunner
     public function run(int $projectId, callable $onChange, bool $merge = false): QueueEnd
     {
         while (true) {
+            try {
+                $this->stuck->label($projectId);
+            } catch (GitHubException) {
+                // A label is no reason to stop. It is tried again after the next ticket.
+            }
             $next = $this->next($projectId, $merge);
             if ($next instanceof QueueEnd) {
                 return $next;
             }
-            $ticket = $this->runner->run($next, $onChange, approved: $merge, stopAtEachPr: !$merge);
-            if (TicketState::Stuck === $ticket->progress->state) {
-                return new QueueEnd(QueueEndReason::Stuck, $ticket);
-            }
+            // A ticket that gets stuck is set aside, and the others carry on.
+            $this->runner->run($next, $onChange, approved: $merge, stopAtEachPr: !$merge);
         }
     }
 
@@ -58,6 +63,11 @@ final readonly class QueueRunner
         $states = [];
         foreach ($rows as $row) {
             $states[(int) $row['number']] = TicketState::from((string) $row['state']);
+        }
+
+        $undecided = StuckInARow::find($this->tickets->projectHistory($projectId));
+        if ([] !== $undecided) {
+            return new QueueEnd(QueueEndReason::TooManyStuck, problems: self::stuck($rows, $undecided));
         }
 
         // Finish what was started before starting anything else.
@@ -95,9 +105,22 @@ final readonly class QueueRunner
             $this->clock->sleep(3);
         }
 
-        $problems = self::problems($states, $closed, $blockers);
+        $problems = [...self::stuck($rows, array_keys($states, TicketState::Stuck, true)), ...self::problems($states, $closed, $blockers)];
 
         return new QueueEnd([] === $problems ? QueueEndReason::Finished : QueueEndReason::Blocked, problems: $problems);
+    }
+
+    /**
+     * @param list<array<string, scalar|null>> $rows
+     * @param list<int>                        $numbers
+     *
+     * @return list<string>
+     */
+    private static function stuck(array $rows, array $numbers): array
+    {
+        $reasons = array_column($rows, 'stuck_reason', 'number');
+
+        return array_map(static fn (int $number): string => \sprintf('#%d is stuck: %s.', $number, str_replace('_', ' ', (string) ($reasons[$number] ?? ''))), $numbers);
     }
 
     /**
@@ -110,9 +133,6 @@ final readonly class QueueRunner
     private static function problems(array $states, array $closed, array $blockers): array
     {
         $problems = [];
-        foreach (array_keys($states, TicketState::Stuck, true) as $number) {
-            $problems[] = \sprintf('#%d is stuck.', $number);
-        }
         foreach ($closed as $number) {
             $problems[] = \sprintf('#%d was closed on GitHub before anyone here worked on it.', $number);
         }

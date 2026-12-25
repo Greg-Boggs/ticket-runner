@@ -39,11 +39,13 @@ pre { max-height: 24rem; margin: .5rem 0; padding: .75rem; overflow: auto; backg
 .rows .dim { display: block; }
 .field { margin: 1.25rem 0; }
 .field label { font-weight: 650; }
-.field input, .field select { display: block; width: 100%; max-width: 36rem; min-height: 3rem; margin-top: .25rem; padding: .5rem .75rem; border: 1px solid var(--edge); border-radius: 4px; background: var(--bg); color: inherit; }
-input, select, button { font: inherit; font-size: max(1rem, 1em); }
+.field input, .field select, .field textarea { display: block; width: 100%; max-width: 36rem; min-height: 3rem; margin-top: .25rem; padding: .5rem .75rem; border: 1px solid var(--edge); border-radius: 4px; background: var(--bg); color: inherit; }
+input, select, textarea, button { font: inherit; font-size: max(1rem, 1em); }
 .field :user-invalid, .field [aria-invalid] { border: 2px solid var(--bad); }
 .problem { color: var(--bad); overflow-wrap: anywhere; }
 .problem::before { content: "Problem: "; font-weight: 650; }
+textarea { resize: vertical; }
+.choices { display: flex; flex-wrap: wrap; gap: 0 .75rem; }
 fieldset { min-width: 0; margin: 1.25rem 0; padding: .5rem 1rem; border: 1px solid var(--line); border-radius: 4px; }
 legend { padding: 0 .4rem; font-weight: 650; overflow-wrap: anywhere; }
 .tick { display: flex; align-items: flex-start; gap: .5rem; padding: .25rem 0; }

@@ -50,13 +50,16 @@ final readonly class FixReviewStep
         }
         $findings = $this->findings->forTicket($ticket->id);
         $unanswered = array_filter($findings, static fn (Finding $finding): bool => null === $finding->fixed);
-        if ([] !== $unanswered) {
+        if ([] !== $unanswered || null !== $ticket->note) {
             $work = $this->agents->resume($ticket, AgentStep::FixReview, self::RESULT)
-                ?? $this->agents->carryOn($ticket, AgentStep::FixReview, $pr->commit, self::prompt($pr->number, $findings), self::RESULT);
+                ?? $this->agents->carryOn($ticket, AgentStep::FixReview, $pr->commit, [] === $unanswered ? self::onlyNote($pr->number) : self::prompt($pr->number, $findings), self::RESULT);
             $outcome = $work->outcome;
             $problem = AgentWork::problem($outcome);
             if (null !== $problem) {
                 return $problem;
+            }
+            if ([] === $unanswered) {
+                return new Happening(TicketEvent::FindingsAnswered, 'The agent read your note.');
             }
             $findings = self::answer($findings, $outcome->result);
             $claimed = array_filter($findings, static fn (Finding $finding): bool => true === $finding->fixed);
@@ -110,6 +113,11 @@ final readonly class FixReviewStep
             static fn (Finding $finding): string => \sprintf('%d. **%s.** %s', $finding->number, true === $finding->fixed ? 'Fixed' : 'Not fixed', $finding->reason),
             $findings,
         ));
+    }
+
+    private static function onlyNote(int $pr): string
+    {
+        return "Do what the note below asks for PR #{$pr}, run the tests, and push to the same branch. Do not open another PR. There are no review findings, so return an empty list of answers.";
     }
 
     /**

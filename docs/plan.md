@@ -169,7 +169,13 @@ The app does not take an agent's word for it. After each step it checks GitHub f
 - An agent says the test failure is not caused by its PR.
 - The PR has no tests at all, unless the project is set to allow that.
 
-The queue carries on with tickets that do not depend on the stuck one. **If 3 tickets in a row get stuck, the whole queue pauses.** At that point something is wrong with the project, and carrying on would only burn through your usage limit.
+The queue carries on with tickets that do not depend on the stuck one. **If 3 tickets in a row get stuck, the whole queue pauses.** At that point something is wrong with the project, and carrying on would only burn through your usage limit. A merge starts the count again. The queue goes on once you have decided on all three.
+
+You have three choices for a stuck ticket:
+
+- **Try again**, with a note if you like. The ticket goes back to where it got stuck, and the note is part of the next prompt. A build carries on in the same chat, so nothing is lost and a note also answers a question. If the ticket got stuck where no agent works, such as on missing tests, the note goes to the agent that built it.
+- **Skip it.** Tickets that depend on it stay blocked, because its issue is still open.
+- **Mark it as done by hand.** This closes the issue, so tickets that depend on it can start.
 
 ### What runs next
 

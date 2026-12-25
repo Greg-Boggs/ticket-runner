@@ -54,18 +54,29 @@ final readonly class BuildStep
         $work = $this->agents->resume($ticket, AgentStep::Build, self::RESULT);
         if (null === $work) {
             $pr = $this->pullRequests->open($ticket);
-            if (null !== $pr) {
+            // With a note from you there is more to do, even if the PR is there.
+            if (null !== $pr && null === $ticket->note) {
                 return new Happening(TicketEvent::PrOpened, $pr->url, $pr->number);
             }
-            $issue = $this->gitHub->issue($ticket->repository, $ticket->number);
-            $base = $this->git->latest($ticket->folder, $this->gitHub->defaultBranch($ticket->repository));
-            $work = $this->agents->start($ticket, AgentStep::Build, $base, self::prompt($ticket, $issue), self::RESULT);
+            if ($this->agents->hasBuilt($ticket)) {
+                $work = $this->agents->carryOn($ticket, AgentStep::Build, null, self::again($ticket), self::RESULT);
+            } else {
+                $work = $this->start($ticket);
+            }
         }
 
         // What the agent says about its PR does not count. What GitHub says does.
         $happening = AgentWork::problem($work->outcome) ?? $this->confirm($ticket);
 
         return new Happening($happening->event, $happening->detail, $happening->prNumber, $work->outcome->threadId);
+    }
+
+    private function start(Ticket $ticket): Work
+    {
+        $issue = $this->gitHub->issue($ticket->repository, $ticket->number);
+        $base = $this->git->latest($ticket->folder, $this->gitHub->defaultBranch($ticket->repository));
+
+        return $this->agents->start($ticket, AgentStep::Build, $base, self::prompt($ticket, $issue), self::RESULT);
     }
 
     private function confirm(Ticket $ticket): Happening
@@ -75,6 +86,17 @@ final readonly class BuildStep
         return null === $pr
             ? new Happening(TicketEvent::PrMissing, \sprintf('The agent finished, but GitHub has no open PR for the branch "%s".', $ticket->branch()))
             : new Happening(TicketEvent::PrOpened, $pr->url, $pr->number);
+    }
+
+    private static function again(Ticket $ticket): string
+    {
+        return <<<PROMPT
+            You stopped before GitHub issue #{$ticket->number} was done. Carry on from what is in your worktree now.
+
+            When the work is done and the tests pass, push the branch {$ticket->branch()}. Make sure that it has one open PR against the default branch, with "Closes #{$ticket->number}" in its description. Do not merge it.
+
+            Nobody is watching, so make reasonable decisions yourself. If something in the ticket cannot be done here, leave it out and report it as undone.
+            PROMPT;
     }
 
     private static function prompt(Ticket $ticket, Issue $issue): string

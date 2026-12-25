@@ -9,6 +9,7 @@ use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
 use App\Runner\CannotContinue;
 use App\Runner\RunnerLock;
+use App\Runner\StuckTickets;
 use App\Runner\TicketRunner;
 use App\Storage\ProjectStore;
 use App\T3\T3Exception;
@@ -26,6 +27,7 @@ final readonly class TicketRunCommand
         private ProjectStore $projects,
         private GitHub $gitHub,
         private TicketRunner $runner,
+        private StuckTickets $stuck,
         private RunnerLock $lock,
         private Progress $progress,
     ) {
@@ -45,6 +47,7 @@ final readonly class TicketRunCommand
                 $id = $this->projects->addTicket($project, $issue, $found->title, $found->parent);
             }
             $ticket = $this->runner->run($id, $this->progress->to($io), $merge);
+            $this->stuck->label($project);
         } catch (CannotContinue|GitHubException|GitException|T3Exception $e) {
             $io->error($e->getMessage());
 

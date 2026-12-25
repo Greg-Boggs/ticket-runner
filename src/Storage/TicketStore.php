@@ -8,6 +8,7 @@ use App\GitHub\Repository;
 use App\Runner\Happening;
 use App\Runner\Ticket;
 use App\Ticket\StuckReason;
+use App\Ticket\TicketEvent;
 use App\Ticket\TicketProgress;
 use App\Ticket\TicketState;
 use Psr\Clock\ClockInterface;
@@ -21,8 +22,8 @@ final readonly class TicketStore
     public function get(int $id): Ticket
     {
         $rows = $this->database->select(
-            'SELECT t.*, p.repository, p.folder, p.github_account, p.allow_no_tests FROM ticket t JOIN project p ON p.id = t.project_id WHERE t.id = :id',
-            ['id' => $id],
+            'SELECT t.*, p.repository, p.folder, p.github_account, p.allow_no_tests, (SELECT CASE WHEN h.event = :notes THEN h.detail END FROM history h WHERE h.ticket_id = t.id ORDER BY h.id DESC LIMIT 1) AS note FROM ticket t JOIN project p ON p.id = t.project_id WHERE t.id = :id',
+            ['id' => $id, 'notes' => TicketEvent::YouSentNotes->value],
         );
         $row = $rows[0] ?? throw new \OutOfBoundsException(\sprintf('There is no ticket with id %d.', $id));
 
@@ -45,6 +46,7 @@ final readonly class TicketStore
             prNumber: null === $row['pr_number'] ? null : (int) $row['pr_number'],
             buildThread: null === $row['build_thread'] ? null : (string) $row['build_thread'],
             testedCommit: null === $row['tested_commit'] ? null : (string) $row['tested_commit'],
+            note: null === $row['note'] ? null : (string) $row['note'],
         );
     }
 
@@ -54,6 +56,34 @@ final readonly class TicketStore
     public function history(int $id): array
     {
         return $this->database->select('SELECT at, event, state, detail FROM history WHERE ticket_id = :id ORDER BY id', ['id' => $id]);
+    }
+
+    /**
+     * Everything that happened in a project.
+     *
+     * @return list<array<string, scalar|null>> oldest first
+     */
+    public function projectHistory(int $projectId): array
+    {
+        return $this->database->select('SELECT t.number, h.event, h.state FROM history h JOIN ticket t ON t.id = h.ticket_id WHERE t.project_id = :project ORDER BY h.id', ['project' => $projectId]);
+    }
+
+    /**
+     * Stuck tickets without the label on GitHub, and other tickets with it.
+     *
+     * @return list<Ticket>
+     */
+    public function wronglyLabelled(int $projectId): array
+    {
+        return array_map(
+            fn (array $row): Ticket => $this->get((int) $row['id']),
+            $this->database->select("SELECT id FROM ticket WHERE project_id = :project AND (state = 'stuck') <> labelled ORDER BY id", ['project' => $projectId]),
+        );
+    }
+
+    public function labelled(Ticket $ticket, bool $labelled): void
+    {
+        $this->database->run('UPDATE ticket SET labelled = :labelled WHERE id = :id', ['labelled' => $labelled, 'id' => $ticket->id]);
     }
 
     public function lastWorkedOn(): ?Ticket

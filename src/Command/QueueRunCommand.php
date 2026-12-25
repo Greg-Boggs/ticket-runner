@@ -52,8 +52,8 @@ final readonly class QueueRunCommand
                 $io->success(\sprintf('#%d is ready for you. Look at PR #%d, then merge it with: ticket:run %d %1$d --merge', $end->ticket->number ?? 0, $end->ticket->prNumber ?? 0, $project));
 
                 return Command::SUCCESS;
-            case QueueEndReason::Stuck:
-                $io->warning(\sprintf('#%d is stuck: %s.', $end->ticket->number ?? 0, str_replace('_', ' ', $end->ticket->progress->stuckReason->value ?? '')));
+            case QueueEndReason::TooManyStuck:
+                $io->warning(['Three tickets in a row got stuck. Decide on each of them on its page before you run the queue again.', ...$end->problems]);
 
                 return Command::FAILURE;
             case QueueEndReason::Blocked:

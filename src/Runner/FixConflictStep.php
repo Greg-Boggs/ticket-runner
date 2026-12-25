@@ -36,7 +36,7 @@ final readonly class FixConflictStep
         }
         $work = $this->agents->resume($ticket, AgentStep::FixConflict, self::RESULT);
         if (null === $work) {
-            if ($pr->commit !== $ticket->testedCommit) {
+            if ($pr->commit !== $ticket->testedCommit && null === $ticket->note) {
                 // Something was pushed since the conflict, so test that first.
                 return new Happening(TicketEvent::FixPushed, $pr->commit);
             }
