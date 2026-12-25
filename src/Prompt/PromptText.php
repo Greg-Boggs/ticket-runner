@@ -94,6 +94,19 @@ final class PromptText
 
                 [ticket text]
                 PROMPT,
+            AgentStep::Report => <<<'PROMPT'
+                The project in [repository] is finished. Write a summary for its owner, who has not followed the work. You are in a new worktree with the latest [main branch].
+
+                Say in plain words what was built, how to start using it, and what is missing or weak compared to the documentation. Look at the code and try it where you can. The list below is what other agents said about their own work, so do not take their word for it.
+
+                Use at most 250 words of plain text, in short paragraphs, without Markdown. Leave out how many tickets and PRs there were, and which were skipped. The app adds that.
+
+                Do not change any files, and do not create anything on GitHub. Nobody is watching, so decide for yourself instead of asking.
+
+                # What was done
+
+                [work]
+                PROMPT,
             AgentStep::FixReview => <<<'PROMPT'
                 Another agent reviewed PR [PR] and found the problems below.
 

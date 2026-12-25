@@ -58,7 +58,7 @@
     {% set is_pr = stop.kind.value == 'pr' %}
     <div data-part="review" data-say="{{ review.title }}">
         <h1>{{ review.title }}</h1>
-        {% if not stop.isNow(state) %}<p class="notice">You have pressed Go since. This is from the last time it stopped for you, <time datetime="{{ stop.at|date('c', 'UTC') }}">{{ stop.at|date('M j, H:i', zone) }}</time>.</p>{% endif %}
+        {% if stop.isReporting(state) %}<p class="notice">An agent is still writing the summary. The rest of the report is ready.</p>{% elseif not stop.isNow(state) %}<p class="notice">You have pressed Go since. This is from the last time it stopped for you, <time datetime="{{ stop.at|date('c', 'UTC') }}">{{ stop.at|date('M j, H:i', zone) }}</time>.</p>{% endif %}
         <p>{{ review.about }}</p>
         <p id="tests"{% if stop.tests.value|default == 'failed' %} class="problem"{% endif %}>
             {{- {passed: 'Tests passed', failed: 'Tests failed', pending: 'Tests are still running', none: 'No tests have run'}[stop.tests.value|default('')] ?? 'GitHub has not said yet whether tests passed' }} on {% if not is_pr %}the main branch at {% endif %}commit <a href="https://github.com/{{ project.repository.name }}/commit/{{ stop.commit }}"><code>{{ stop.commit|slice(0, 7) }}</code></a>.
@@ -81,12 +81,21 @@
             {% endfor %}
             {{ show.worth(project, review) }}
         {% else %}
+            {% if stop.kind.value == 'project' and not stop.isReporting(state) %}
+                <h2>Summary</h2>
+                {% if stop.summary %}
+                    <p class="text" id="summary">{{ stop.summary }}</p>
+                    <p class="dim">An agent wrote this. The rest of the report comes from the app’s own records.</p>
+                {% else %}
+                    <p class="text" id="summary">{{ stop.summaryProblem ?? 'There is no summary yet. Go has an agent write one.' }}</p>
+                {% endif %}
+            {% endif %}
             {{ show.worth(project, review) }}
             <h2>What changed, and how to try it</h2>
             <p>All of this is on the main branch, so pull it first.</p>
             {% for epic in review.epics %}
                 {% if stop.kind.value == 'project' %}
-                    <details class="epic" id="review-{{ epic.number }}">
+                    <details class="epic" id="review-{{ epic.number ?: 'none-' ~ loop.index }}">
                         <summary><h3>{{ epic.title }}</h3> <span class="dim">{{ epic.tickets|length }} {{ epic.tickets|length == 1 ? 'ticket' : 'tickets' }}</span></summary>
                         <ul class="rows">{% for ticket in epic.tickets %}{{ show.ticket(project, ticket) }}{% endfor %}</ul>
                     </details>

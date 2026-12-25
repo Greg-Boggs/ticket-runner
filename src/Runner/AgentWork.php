@@ -387,7 +387,7 @@ final readonly class AgentWork
     {
         return match ($step) {
             AgentStep::Review => $ticket->reviewBranch($attempt),
-            AgentStep::Epics, AgentStep::Tickets => $ticket->planningBranch($step, $attempt),
+            AgentStep::Epics, AgentStep::Tickets, AgentStep::Report => $ticket->planningBranch($step, $attempt),
             default => $ticket->branch(),
         };
     }

@@ -852,7 +852,7 @@ final class TicketRunnerTest extends TestCase
         $gitHub = new GitHub(__DIR__.'/../Fake/gh', $this->clock);
         $prs = new PullRequests($gitHub, new Git());
         $agents = new AgentWork(new T3(__DIR__.'/../Fake/t3'), new JobStore($this->database, $this->clock), new TicketStore($this->database, $this->clock), new StepSettingStore($this->database), $this->clock, $this->events);
-        $prompts = new PromptWriter(new StepSettingStore($this->database), new ProjectStore($this->database, $this->clock), $gitHub, new Computer());
+        $prompts = new PromptWriter(new StepSettingStore($this->database), new ProjectStore($this->database, $this->clock), $gitHub, new Computer(), new JobStore($this->database, $this->clock));
         $tickets = new TicketStore($this->database, $this->clock);
         $runner = new TicketRunner(
             $tickets,

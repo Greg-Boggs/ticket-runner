@@ -39,6 +39,7 @@ final readonly class GoButton
         BODY;
 
     private const string MAKES_EPICS = 'It creates the epics and their tickets on GitHub from the docs, and then starts building. ';
+    private const string REPORTS = 'Everything is merged or skipped. An agent writes a summary of the project for the report on the review page. It changes nothing.';
     private const string MAKES_TICKETS = 'It creates the tickets of each epic on GitHub, and then starts building. ';
 
     public function __construct(
@@ -62,8 +63,12 @@ final readonly class GoButton
         // While it works, a page that is a moment behind may still pause it. The rest has to match exactly.
         $token = $state->going ? 'going' : $this->store->version($projectId);
         $planning = $this->planning($projectId, $rows, $notes);
+        $isOver = '' === $planning && [] !== $rows && null === $epic && [] === $notes;
         $name = '' === $planning ? self::name($rows, $epic) : 'the first epic';
         if ($state->going) {
+            if ($isOver) {
+                return $this->build($state, $token, true, 'Pause', static fn (): string => self::REPORTS);
+            }
             // If you stop at the epic, it is the one that was current when you said so.
             $isRunningOut = StopAt::Epic === $state->stopAt && null !== $state->epic;
 
@@ -74,7 +79,7 @@ final readonly class GoButton
         $off = match (true) {
             [] === $rows && [] === $notes && null === $this->projects->plan($projectId) => ['Add a plan first', 'Add a plan, or choose tickets that are already on GitHub.'],
             $undecided > 0 => [1 === $undecided ? 'Decide on 1 ticket first' : \sprintf('Decide on %d tickets first', $undecided), 'Three tickets in a row got stuck, so everything stopped. Choose what to do with each one below.'],
-            '' === $planning && [] !== $rows && null === $epic && [] === $notes => ['All done', 'Every ticket is done or skipped.'],
+            $isOver && $this->hasReport($projectId, $state) => ['All done', 'Every ticket is done or skipped.'],
             default => $this->withoutAgents($projectId),
         };
         if (null !== $off) {
@@ -90,6 +95,7 @@ final readonly class GoButton
             $token,
             true,
             static fn (StopAt $stopAt): string => match (true) {
+                $isOver => 'Write the report',
                 $isDocs => 'Write the docs',
                 $isMerge => 'Merge docs, create tickets',
                 $isMaking => 1 === \count($notes) ? 'Make the ticket from your notes' : \sprintf('Make %d tickets from your notes', \count($notes)),
@@ -98,12 +104,23 @@ final readonly class GoButton
                 default => self::button($rows, (int) $epic, $stopAt),
             },
             static fn (StopAt $stopAt): string => match (true) {
+                $isOver => self::REPORTS,
                 self::isBeforeDocs($rows) && !$isMerge || [] === $rows => StopAt::Pr === $stopAt
                     ? 'It writes the docs, and stops when their PR is ready for you to read. It writes no code.'
                     : 'It writes the docs, merges their PR without waiting for you, creates the epics and tickets, and then starts building. '.self::stops($stopAt, 'the first epic'),
                 default => ($isMerge ? 'It merges the docs, creates the epics and tickets from them, and then starts building. ' : $planning).self::stops($stopAt, $name),
             },
         );
+    }
+
+    /**
+     * Whether the report has a summary that covers everything up to now.
+     */
+    private function hasReport(int $projectId, GoState $state): bool
+    {
+        $stop = $this->reviews->find($projectId);
+
+        return null !== $stop?->summary && StopAt::Project === $stop->kind && $stop->isNow($state);
     }
 
     /**

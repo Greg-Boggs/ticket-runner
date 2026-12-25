@@ -23,6 +23,9 @@ final readonly class Stop
         /** What GitHub said about the tests on exactly this commit. Null if it has not said anything yet. */
         public ?CheckState $tests,
         public ?\DateTimeImmutable $askedAt,
+        /** What an agent wrote about the finished project. */
+        public ?string $summary = null,
+        public ?string $summaryProblem = null,
     ) {
     }
 
@@ -32,5 +35,13 @@ final readonly class Stop
     public function isNow(GoState $state): bool
     {
         return !$state->going && $state->change === $this->change;
+    }
+
+    /**
+     * Whether the project is complete and only its summary is still being written.
+     */
+    public function isReporting(GoState $state): bool
+    {
+        return $state->going && $state->change === $this->change && StopAt::Project === $this->kind;
     }
 }

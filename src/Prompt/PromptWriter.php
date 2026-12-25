@@ -9,6 +9,7 @@ use App\Runner\AgentStep;
 use App\Runner\Finding;
 use App\Runner\Ticket;
 use App\Setup\Computer;
+use App\Storage\JobStore;
 use App\Storage\ProjectStore;
 use App\Storage\StepSettingStore;
 
@@ -17,7 +18,10 @@ use App\Storage\StepSettingStore;
  */
 final readonly class PromptWriter
 {
-    public function __construct(private StepSettingStore $settings, private ProjectStore $projects, private GitHub $gitHub, private Computer $computer)
+    /** Of one ticket, in the list of all of them. */
+    private const int MAX_SUMMARY = 600;
+
+    public function __construct(private StepSettingStore $settings, private ProjectStore $projects, private GitHub $gitHub, private Computer $computer, private JobStore $jobs)
     {
     }
 
@@ -38,6 +42,7 @@ final readonly class PromptWriter
             return match ($placeholder) {
                 Placeholder::Plan => (string) $this->projects->plan($ticket->projectId),
                 Placeholder::AllEpics => $this->epics($ticket->projectId),
+                Placeholder::Work => $this->work($ticket->projectId),
                 Placeholder::Computer => $this->computer->describe(),
                 Placeholder::Ticket => '#'.$ticket->number,
                 Placeholder::TicketText => $this->issue($ticket),
@@ -75,6 +80,29 @@ final readonly class PromptWriter
         }
 
         return implode("\n", $lines);
+    }
+
+    private function work(int $projectId): string
+    {
+        $results = $this->jobs->results($projectId, AgentStep::Docs, AgentStep::Build);
+        $lines = [];
+        $epic = null;
+        foreach ($this->projects->tickets($projectId) as $row) {
+            if ($epic !== $row['epic_title'] && null !== $row['epic_title']) {
+                $lines[] = "\n".$row['epic_title'].':';
+            }
+            $epic = $row['epic_title'];
+            $result = $results[(int) $row['id']] ?? [];
+            $line = \sprintf('- #%d %s (%s)', $row['number'], $row['title'], $row['state']);
+            foreach (['summary' => ': %s', 'undone' => ' Not done: %s'] as $name => $format) {
+                if (\is_string($result[$name] ?? null) && '' !== trim($result[$name])) {
+                    $line .= \sprintf($format, mb_strimwidth((string) preg_replace('/\s+/', ' ', trim($result[$name])), 0, self::MAX_SUMMARY, '…'));
+                }
+            }
+            $lines[] = $line;
+        }
+
+        return trim(implode("\n", $lines));
     }
 
     private function issue(Ticket $ticket): string

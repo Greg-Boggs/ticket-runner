@@ -33,6 +33,9 @@ enum TicketEvent: string
     case EpicsWritten = 'epics_written';
     case TicketsWritten = 'tickets_written';
 
+    /** The project is complete, and an agent wrote its summary. */
+    case ReportWritten = 'report_written';
+
     case Merged = 'merged';
     case HeadMoved = 'head_moved';
     case Conflicted = 'conflicted';
