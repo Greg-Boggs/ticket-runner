@@ -124,7 +124,7 @@ waiting  #290  Add order history
 waiting  #287  Email a receipt        blocked by #289
 ```
 
-- Above the list it says how many tickets are in the runner and how many are on GitHub, not counting epics. Tickets that are only on GitHub are listed with links, open and closed ones apart. The app asks GitHub about once a minute while the page is open.
+- Above the list it says how many open tickets are in the runner and how many are on GitHub, not counting epics. Open tickets that are only on GitHub are listed with links. The app asks GitHub about once a minute while the page is open.
 - Click a ticket to see its history: each job with its agent, the exact prompt, the result and how long it took, and links to the T3 thread and the PR. The app keeps this itself, so it is still there after the worktree is gone.
 - Drag waiting tickets to reorder them within their epic, or use the arrow buttons beside them. Tickets that have started or are over stay where they are. A move that would put a ticket ahead of one that blocks it is refused, and the page says why.
 - **Pause** lets the current step finish. To stop an agent mid-step, open its chat and stop it there. The installed `t3 thread` command has no way to interrupt one.

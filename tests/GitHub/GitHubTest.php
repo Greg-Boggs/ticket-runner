@@ -96,15 +96,16 @@ final class GitHubTest extends TestCase
         ], $this->github()->epics(new Repository('example/shop', 'home')));
     }
 
-    public function testAllTicketsWithoutTheEpics(): void
+    public function testOpenTicketsWithoutTheEpics(): void
     {
         $this->script(['tickets' => true, 'out' => [
-            ['number' => 3, 'title' => 'Three', 'state' => 'OPEN', 'labels' => [['name' => 'bug']]],
-            ['number' => 2, 'title' => 'Two', 'state' => 'CLOSED', 'labels' => []],
-            ['number' => 1, 'title' => 'One', 'state' => 'OPEN', 'labels' => [['name' => 'epic']]],
+            ['number' => 3, 'title' => 'Three', 'labels' => [['name' => 'bug']]],
+            ['number' => 2, 'title' => 'Two', 'labels' => []],
+            ['number' => 1, 'title' => 'One', 'labels' => [['name' => 'epic']]],
         ]]);
 
-        self::assertEquals([new ListedTicket(3, 'Three', true), new ListedTicket(2, 'Two', false)], $this->github()->tickets(self::repository()));
+        self::assertEquals([new ListedTicket(3, 'Three'), new ListedTicket(2, 'Two')], $this->github()->tickets(self::repository()));
+        self::assertStringContainsString('"--state","open"', (string) json_encode($this->calls()[0]['arguments']));
     }
 
     public function testEveryCallUsesTheProjectsAccount(): void

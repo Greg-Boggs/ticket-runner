@@ -154,7 +154,7 @@ final readonly class GitHub
     }
 
     /**
-     * Every issue that is not an epic, open or closed, the newest first. Unlike in epics(), it does not need to belong to one.
+     * Every open issue that is not an epic, the newest first. Unlike in epics(), it does not need to belong to one.
      *
      * @return list<ListedTicket>
      */
@@ -162,9 +162,9 @@ final readonly class GitHub
     {
         $tickets = [];
         // Without a limit, gh stops at 30.
-        foreach (self::rows($this->json($repository, ['issue', 'list', '--repo', $repository->name, '--state', 'all', '--limit', '100000', '--json', 'number,title,state,labels'])) as $issue) {
+        foreach (self::rows($this->json($repository, ['issue', 'list', '--repo', $repository->name, '--state', 'open', '--limit', '100000', '--json', 'number,title,labels'])) as $issue) {
             if (!\in_array(self::EPIC, array_column(self::rows($issue['labels'] ?? null), 'name'), true)) {
-                $tickets[] = new ListedTicket(self::int($issue, 'number'), self::text($issue, 'title'), 'OPEN' === self::text($issue, 'state'));
+                $tickets[] = new ListedTicket(self::int($issue, 'number'), self::text($issue, 'title'));
             }
         }
 

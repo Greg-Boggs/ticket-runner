@@ -10,10 +10,11 @@ use App\GitHub\ListedTicket;
 use App\Project\Project;
 use App\Storage\GitHubTicketStore;
 use App\Storage\ProjectStore;
+use App\Ticket\TicketState;
 use Symfony\Component\Clock\ClockInterface;
 
 /**
- * Compares the tickets in the runner with those on GitHub.
+ * Compares the open tickets in the runner with those on GitHub.
  */
 final readonly class TicketCount
 {
@@ -45,22 +46,20 @@ final readonly class TicketCount
     /**
      * What is known, without asking GitHub.
      *
-     * @return array{runner: int, gitHub: ?int, open: int, missing: array{open: list<ListedTicket>, closed: list<ListedTicket>}, problem: ?string}
+     * @return array{runner: int, gitHub: ?int, missing: list<ListedTicket>, problem: ?string}
      */
     public function of(int $projectId): array
     {
-        $numbers = array_map(intval(...), array_column($this->projects->tickets($projectId), 'number'));
+        $rows = $this->projects->tickets($projectId);
+        $numbers = array_map(intval(...), array_column($rows, 'number'));
         $tickets = $this->store->tickets($projectId);
-        $missing = array_filter($tickets ?? [], static fn (ListedTicket $ticket): bool => !\in_array($ticket->number, $numbers, true));
 
         return [
-            'runner' => \count($numbers),
+            // The issue of a skipped ticket is still open.
+            'runner' => \count(array_filter($rows, static fn (array $row): bool => TicketState::Done->value !== $row['state'])),
             'gitHub' => null === $tickets ? null : \count($tickets),
-            'open' => \count(array_filter($tickets ?? [], static fn (ListedTicket $ticket): bool => $ticket->isOpen)),
-            'missing' => [
-                'open' => array_values(array_filter($missing, static fn (ListedTicket $ticket): bool => $ticket->isOpen)),
-                'closed' => array_values(array_filter($missing, static fn (ListedTicket $ticket): bool => !$ticket->isOpen)),
-            ],
+            // One that is done can still be in what GitHub said a moment ago, so this looks at all tickets in the runner.
+            'missing' => array_values(array_filter($tickets ?? [], static fn (ListedTicket $ticket): bool => !\in_array($ticket->number, $numbers, true))),
             'problem' => $this->store->problem($projectId),
         ];
     }

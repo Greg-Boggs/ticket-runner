@@ -7,7 +7,7 @@ namespace App\Storage;
 use App\GitHub\ListedTicket;
 
 /**
- * Keeps which tickets a project had on GitHub at the last look, so that a page does not have to wait for GitHub.
+ * Keeps which open tickets a project had on GitHub at the last look, so that a page does not have to wait for GitHub.
  */
 final readonly class GitHubTicketStore
 {
@@ -64,8 +64,8 @@ final readonly class GitHubTicketStore
         }
         $tickets = [];
         foreach ($rows as $row) {
-            if (\is_array($row) && \is_int($row['number'] ?? null) && \is_string($row['title'] ?? null) && \is_bool($row['isOpen'] ?? null)) {
-                $tickets[] = new ListedTicket($row['number'], $row['title'], $row['isOpen']);
+            if (\is_array($row) && \is_int($row['number'] ?? null) && \is_string($row['title'] ?? null)) {
+                $tickets[] = new ListedTicket($row['number'], $row['title']);
             }
         }
 

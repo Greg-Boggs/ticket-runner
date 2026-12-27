@@ -1,16 +1,16 @@
 <div data-part="count">
     <p>
-        {{ count.runner }} {{ count.runner == 1 ? 'ticket' : 'tickets' }} in the runner{% if count.gitHub is not null %}, {{ count.gitHub }} on <a id="all-issues" href="https://github.com/{{ project.repository.name }}/issues">GitHub</a> ({{ count.open }} open){% elseif not count.problem %}. Counting those on GitHub…{% endif %}
+        {{ count.runner }} open {{ count.runner == 1 ? 'ticket' : 'tickets' }} in the runner{% if count.gitHub is not null %}, {{ count.gitHub }} on <a id="all-issues" href="https://github.com/{{ project.repository.name }}/issues">GitHub</a>{% elseif not count.problem %}. Counting those on GitHub…{% endif %}
     </p>
     {% if count.problem %}<p class="notice text">The tickets on GitHub could not be counted{{ count.gitHub is null ? '' : ' again, so this may be out of date' }}. {{ count.problem }}</p>{% endif %}
-    {% for state, tickets in count.missing|filter(tickets => tickets is not empty) %}
-        <details id="missing-{{ state }}">
-            <summary>{{ tickets|length }} {{ state }} {{ tickets|length == 1 ? 'ticket is' : 'tickets are' }} on GitHub but not in the runner</summary>
+    {% if count.missing %}
+        <details id="missing">
+            <summary>{{ count.missing|length }} open {{ count.missing|length == 1 ? 'ticket is' : 'tickets are' }} on GitHub but not in the runner</summary>
             <ul class="rows">
-                {% for ticket in tickets %}
+                {% for ticket in count.missing %}
                     <li><a id="missing-{{ ticket.number }}" href="https://github.com/{{ project.repository.name }}/issues/{{ ticket.number }}">#{{ ticket.number }} {{ ticket.title }}</a></li>
                 {% endfor %}
             </ul>
         </details>
-    {% endfor %}
+    {% endif %}
 </div>
