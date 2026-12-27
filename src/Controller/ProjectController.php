@@ -26,6 +26,7 @@ use App\Storage\ProjectStore;
 use App\Storage\ReadyStore;
 use App\Storage\ReviewStore;
 use App\View\QueueView;
+use App\View\TicketCount;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -51,6 +52,7 @@ final class ProjectController extends AbstractController
         private readonly NoteStore $notes,
         private readonly Doctor $doctor,
         private readonly ReadyStore $ready,
+        private readonly TicketCount $count,
     ) {
     }
 
@@ -98,7 +100,9 @@ final class ProjectController extends AbstractController
     #[Route('/{project<\d+>}/now', name: '_now', methods: ['GET'])]
     public function now(int $project): Response
     {
+        $found = $this->project($project);
         $this->doctor->look();
+        $this->count->look($found);
 
         return $this->render('project/_now.html.twig', $this->data($project));
     }
@@ -284,7 +288,7 @@ final class ProjectController extends AbstractController
     {
         $found = $this->project($project);
 
-        return ['project' => $found, 'ready' => $this->ready->last()?->for($found->repository->account), 'queue' => $this->queue->of($project), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'stop' => $this->reviews->find($project), 'notes' => array_filter($this->notes->all($project), static fn (array $note): bool => NoteStore::TICKET === $note['kind']), 'zone' => LocalTimeZone::get()];
+        return ['project' => $found, 'ready' => $this->ready->last()?->for($found->repository->account), 'queue' => $this->queue->of($project), 'count' => $this->count->of($project), 'bar' => $this->go->bar($project), 'state' => $this->goStore->get($project), 'stop' => $this->reviews->find($project), 'notes' => array_filter($this->notes->all($project), static fn (array $note): bool => NoteStore::TICKET === $note['kind']), 'zone' => LocalTimeZone::get()];
     }
 
     /**

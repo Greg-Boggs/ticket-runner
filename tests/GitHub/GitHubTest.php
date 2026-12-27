@@ -11,6 +11,7 @@ use App\GitHub\FailedCheck;
 use App\GitHub\GitHub;
 use App\GitHub\GitHubException;
 use App\GitHub\Issue;
+use App\GitHub\ListedTicket;
 use App\GitHub\MergeResult;
 use App\GitHub\PullRequestState;
 use App\GitHub\Repository;
@@ -93,6 +94,17 @@ final class GitHubTest extends TestCase
             new Epic(8, 'Epic 8', []),
             new Epic(10, 'Epic 10', [], true),
         ], $this->github()->epics(new Repository('example/shop', 'home')));
+    }
+
+    public function testAllTicketsWithoutTheEpics(): void
+    {
+        $this->script(['tickets' => true, 'out' => [
+            ['number' => 3, 'title' => 'Three', 'state' => 'OPEN', 'labels' => [['name' => 'bug']]],
+            ['number' => 2, 'title' => 'Two', 'state' => 'CLOSED', 'labels' => []],
+            ['number' => 1, 'title' => 'One', 'state' => 'OPEN', 'labels' => [['name' => 'epic']]],
+        ]]);
+
+        self::assertEquals([new ListedTicket(3, 'Three', true), new ListedTicket(2, 'Two', false)], $this->github()->tickets(self::repository()));
     }
 
     public function testEveryCallUsesTheProjectsAccount(): void

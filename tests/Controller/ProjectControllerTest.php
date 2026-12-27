@@ -303,6 +303,38 @@ final class ProjectControllerTest extends WebTestCase
         self::assertSame([['number' => 5]], $this->database->select('SELECT number FROM epic'));
     }
 
+    public function testTicketsThatAreOnlyOnGitHubAreLinked(): void
+    {
+        $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->projects->addTicket($project, 6, 'Six', 5);
+        $issue = static fn (int $number, string $state, array $labels = []): array => ['number' => $number, 'title' => 'Ticket <'.$number.'>', 'state' => $state, 'labels' => $labels];
+        $this->fake('gh', ['tickets' => true, 'out' => [$issue(8, 'CLOSED'), $issue(7, 'OPEN'), $issue(6, 'OPEN'), $issue(5, 'OPEN', [['name' => 'epic']])]]);
+
+        $this->client->request('GET', '/projects/1');
+        self::assertSelectorTextSame('[data-part=count]', '1 ticket in the runner. Counting those on GitHub…');
+
+        $this->client->request('GET', '/projects/1/now');
+        self::assertSelectorTextSame('[data-part=count] > p', '1 ticket in the runner, 3 on GitHub (2 open)');
+        self::assertSelectorTextSame('#missing-open summary', '1 open ticket is on GitHub but not in the runner');
+        self::assertSelectorTextSame('#missing-open a[href="https://github.com/example/shop/issues/7"]', '#7 Ticket <7>');
+        self::assertSelectorTextSame('#missing-closed a[href="https://github.com/example/shop/issues/8"]', '#8 Ticket <8>');
+        self::assertSelectorCount(2, '[data-part=count] li');
+
+        // It does not ask again within a minute. After that a failure keeps what was known.
+        $this->fake('gh', ['tickets' => true, 'exit' => 1, 'err' => 'No connection.']);
+        $this->client->request('GET', '/projects/1/now');
+        self::assertSelectorNotExists('[data-part=count] .notice');
+        $this->database->run('UPDATE project SET github_looked_at = 0');
+        $this->client->request('GET', '/projects/1/now');
+        self::assertSelectorTextContains('[data-part=count] .notice', 'may be out of date. No connection.');
+        self::assertSelectorCount(2, '[data-part=count] li');
+
+        $this->fake('gh', ['tickets' => true, 'out' => [$issue(6, 'OPEN')]]);
+        $this->database->run('UPDATE project SET github_looked_at = 0');
+        $this->client->request('GET', '/projects/1/now');
+        self::assertSelectorTextSame('[data-part=count]', '1 ticket in the runner, 1 on GitHub (1 open)');
+    }
+
     public function testOnlyTicketsThatWereShownCanChange(): void
     {
         $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
