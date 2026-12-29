@@ -162,8 +162,10 @@ final readonly class GitHub
     {
         $tickets = [];
         // Without a limit, gh stops at 30.
-        foreach (self::rows($this->json($repository, ['issue', 'list', '--repo', $repository->name, '--state', 'open', '--limit', '100000', '--json', 'number,title,labels'])) as $issue) {
-            if (!\in_array(self::EPIC, array_column(self::rows($issue['labels'] ?? null), 'name'), true)) {
+        foreach (self::rows($this->json($repository, ['issue', 'list', '--repo', $repository->name, '--state', 'open', '--limit', '100000', '--json', 'number,title,labels,issueType'])) as $issue) {
+            $type = self::map($issue['issueType'] ?? []);
+            $typeName = $type['name'] ?? null;
+            if (!\in_array(self::EPIC, array_column(self::rows($issue['labels'] ?? null), 'name'), true) && (!\is_string($typeName) || 'epic' !== strtolower($typeName))) {
                 $tickets[] = new ListedTicket(self::int($issue, 'number'), self::text($issue, 'title'));
             }
         }

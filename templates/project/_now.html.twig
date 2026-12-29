@@ -32,6 +32,12 @@
 {% endmacro %}
 {{ include('_ready.html.twig') }}
 {{ include('project/_go.html.twig') }}
+{% if not bar.isGoing and not state.busy and queue.epics is not empty %}
+    <form action="{{ path('project_find_empty_epics', {project: project.id}) }}" method="post">
+        <input type="hidden" name="token" value="{{ bar.token }}">
+        <button class="quiet">Find epics that need tickets</button>
+    </form>
+{% endif %}
 {{ include('project/_count.html.twig') }}
 <div data-part="tickets" data-say="{{ queue.now }}">
     {% if queue.isRunning and not bar.isGoing %}

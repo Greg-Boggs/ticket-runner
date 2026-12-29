@@ -176,6 +176,10 @@ final class ProjectControllerTest extends WebTestCase
         $this->client->submitForm('Save plan');
         self::assertSame("\n# Shop\n</textarea>", $this->projects->plan(1));
 
+        $this->client->request('POST', '/projects/1/plan', ['plan' => '', 'file' => 'docs/The plan & more.md']);
+        self::assertResponseRedirects('/projects/1', 303);
+        self::assertSame("\n# Shop\n</textarea>", $this->projects->plan(1));
+
         $this->projects->savePlan(1, 'Saved');
         foreach (['../secret.md' => 'is not there', $this->folder.'/secret.md' => 'is not there', 'link.md' => 'is not there', 'ignored.md' => 'is not there', 'code.php' => 'is not there', 'gone.md' => 'is not there', 'image.txt' => 'not a text file', 'long.txt' => 'too long'] as $file => $message) {
             $this->client->request('GET', '/projects/1/plan', ['file' => $file]);
@@ -310,7 +314,7 @@ final class ProjectControllerTest extends WebTestCase
         $this->projects->addTicket($project, 4, 'Four', 5);
         $this->database->run("UPDATE ticket SET state = 'done' WHERE number = 4");
         $issue = static fn (int $number, array $labels = []): array => ['number' => $number, 'title' => 'Ticket <'.$number.'>', 'labels' => $labels];
-        $this->fake('gh', ['tickets' => true, 'out' => [$issue(8), $issue(7), $issue(6), $issue(5, [['name' => 'epic']])]]);
+        $this->fake('gh', ['tickets' => true, 'out' => [$issue(8), $issue(7), $issue(6), $issue(5, [['name' => 'epic']]), $issue(10) + ['issueType' => ['name' => 'Epic']]]]);
 
         $this->client->request('GET', '/projects/1');
         self::assertSelectorTextSame('[data-part=count]', '1 open ticket in the runner. Counting those on GitHub…');
@@ -435,6 +439,20 @@ final class ProjectControllerTest extends WebTestCase
         self::assertSame(['Project docs', 'Epic 1 of 2: Catalog', 'Epic 2 of 2: Cart'], $page->filter('.epic h2')->each(static fn (Crawler $title): string => $title->text()));
         self::assertSelectorTextContains('section.epic', 'No tickets yet.');
         self::assertSelectorTextSame('.queue .tag', 'Done');
+    }
+
+    public function testFindingEmptyEpicsAfterWorkHasStarted(): void
+    {
+        $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->chooseAgents($project);
+        $this->projects->addTicket($project, 1, 'Existing ticket', 10);
+        $this->fake('gh', self::epics([20 => [], 30 => [31 => 'Existing']]));
+        $this->client->request('GET', '/projects/1');
+        $this->client->submitForm('Find epics that need tickets');
+        self::assertResponseRedirects('/projects/1', 303);
+        self::assertSame(20, $this->projects->epicWithoutTickets($project));
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('#go', 'Create tickets');
     }
 
     public function testAnEpicWithAStuckTicketIsNotComplete(): void

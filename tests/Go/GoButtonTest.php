@@ -76,6 +76,22 @@ final class GoButtonTest extends TestCase
         self::assertTrue($this->button->press(1, $token, StopAt::Pr, GoAction::Go));
     }
 
+    public function testReturningToTicketWritingDoesNotMergeAReadyPr(): void
+    {
+        $this->projects->addTicket(1, 11, 'Existing work', 10);
+        $this->database->run("UPDATE ticket SET state = 'ready_for_you', pr_number = 12");
+        $token = $this->button->bar(1)->token;
+        $epics = [new Epic(20, 'New epic', [], true)];
+        self::assertTrue($this->button->queueTicketWriting(1, $token, $epics));
+        self::assertFalse($this->button->queueTicketWriting(1, $token, $epics));
+        $bar = $this->button->bar(1);
+        self::assertSame('Create tickets', $bar->choice(StopAt::NextEpicTicketed)->button);
+        self::assertTrue($this->button->press(1, $bar->token, StopAt::NextEpicTicketed, GoAction::Go));
+        self::assertSame('ready_for_you', $this->states());
+        self::assertSame(20, $this->store->get(1)->epic);
+        self::assertFalse($this->button->queueTicketWriting(1, 'going', $epics));
+    }
+
     /**
      * Each ticket is written as epic, number, state and what blocks it.
      *

@@ -154,6 +154,17 @@ final readonly class ProjectStore
         );
     }
 
+    /** Register an empty GitHub epic for ticket writing, without disturbing local tickets. */
+    public function queueEmptyEpic(int $projectId, int $number, string $title): void
+    {
+        $this->database->run(
+            'INSERT INTO epic (project_id, number, title, planned) VALUES (:project, :number, :title, 1)
+             ON CONFLICT (project_id, number) DO UPDATE SET planned = 1, ticketed = 0
+             WHERE NOT EXISTS (SELECT 1 FROM ticket t WHERE t.project_id = :project AND t.epic_number = :number)',
+            ['project' => $projectId, 'number' => $number, 'title' => $title],
+        );
+    }
+
     /**
      * The epics that the app made from the docs or wrote the tickets for, in the order in which they have to be built. One that you closed or took all
      * tickets out of does not count.

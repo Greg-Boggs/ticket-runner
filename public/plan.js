@@ -54,15 +54,16 @@ undo.addEventListener('click', () => {
 
 // Without this the page loads again with the text of the file, and what you typed is gone.
 const chooser = document.getElementById('repository-file');
-chooser?.addEventListener('submit', async (event) => {
+document.getElementById('plan-form').addEventListener('submit', async (event) => {
+    if (!chooser || event.submitter !== chooser) return;
     event.preventDefault();
-    const button = chooser.querySelector('[type=submit]');
+    const button = chooser;
     const list = document.getElementById('file');
     const problem = document.getElementById('file-problem');
     const name = list.value;
     let wrong = '';
     try {
-        const reply = await fetch(`${chooser.action}?${new URLSearchParams({ file: name })}`);
+        const reply = await fetch(`${chooser.form.action}?${new URLSearchParams({ file: name })}`);
         if (!reply.ok) {
             throw new Error();
         }
