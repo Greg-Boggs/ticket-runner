@@ -15,14 +15,17 @@ for (const form of document.querySelectorAll('form')) {
     if (!button) {
         continue;
     }
-    const label = button.textContent;
-    form.addEventListener('submit', () => {
-        button.disabled = true;
-        button.textContent = button.dataset.busy;
+    const labels = new Map([...form.querySelectorAll('[type=submit]')].map((submit) => [submit, submit.textContent]));
+    form.addEventListener('submit', (event) => {
+        const submitted = event.submitter ?? button;
+        submitted.disabled = true;
+        submitted.textContent = submitted.dataset.busy;
     });
     // Going back can show the page exactly as it was left.
     addEventListener('pageshow', () => {
-        button.disabled = false;
-        button.textContent = label;
+        for (const [submit, label] of labels) {
+            submit.disabled = false;
+            submit.textContent = label;
+        }
     });
 }

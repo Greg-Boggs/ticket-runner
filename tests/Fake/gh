@@ -30,7 +30,7 @@ if (['auth', 'status'] === array_slice($arguments, 0, 2) && !isset($replies[0]['
     echo json_encode(['hosts' => ['github.com' => array_map(static fn (string $login): array => ['login' => $login, 'state' => 'success', 'active' => false], ['home', 'work', 'someone'])]]);
     exit(0);
 }
-if (['issue', 'list'] === array_slice($arguments, 0, 2) && 'number,title,labels' === end($arguments) && !isset($replies[0]['tickets'])) {
+if (['issue', 'list'] === array_slice($arguments, 0, 2) && 'number,title,labels,issueType' === end($arguments) && !isset($replies[0]['tickets'])) {
     echo '[]';
     exit(0);
 }

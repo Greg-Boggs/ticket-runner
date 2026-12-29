@@ -207,6 +207,13 @@ final class ProjectController extends AbstractController
         }
         if ($request->isMethod('POST')) {
             $plan = str_replace("\r\n", "\n", $request->request->getString('plan'));
+            if ('' === trim($plan) && '' !== $request->request->getString('file')) {
+                try {
+                    $plan = $planFiles->read($found, $request->request->getString('file')) ?? '';
+                } catch (GitException $e) {
+                    $fileProblem = 'The file could not be read. '.$e->getMessage();
+                }
+            }
             $problem = match (true) {
                 '' === trim($plan) => 'Choose a file or paste a plan.',
                 mb_strlen($plan) > self::MAX_PLAN => \sprintf('This is too long. It can have %s characters at most.', number_format(self::MAX_PLAN)),
