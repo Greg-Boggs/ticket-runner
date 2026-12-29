@@ -441,6 +441,20 @@ final class ProjectControllerTest extends WebTestCase
         self::assertSelectorTextSame('.queue .tag', 'Done');
     }
 
+    public function testFindingEmptyEpicsAfterWorkHasStarted(): void
+    {
+        $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->chooseAgents($project);
+        $this->projects->addTicket($project, 1, 'Existing ticket', 10);
+        $this->fake('gh', self::epics([20 => [], 30 => [31 => 'Existing']]));
+        $this->client->request('GET', '/projects/1');
+        $this->client->submitForm('Find epics that need tickets');
+        self::assertResponseRedirects('/projects/1', 303);
+        self::assertSame(20, $this->projects->epicWithoutTickets($project));
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('#go', 'Create tickets');
+    }
+
     public function testAnEpicWithAStuckTicketIsNotComplete(): void
     {
         $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');

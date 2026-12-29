@@ -143,6 +143,24 @@ final readonly class GoButton
         );
     }
 
+    /** @param list<Epic> $epics */
+    public function queueTicketWriting(int $projectId, string $token, array $epics): bool
+    {
+        return $this->database->transaction(function () use ($projectId, $token, $epics): bool {
+            $state = $this->store->get($projectId);
+            $rows = $this->projects->tickets($projectId);
+            if ($state->going || $state->busy || $token !== $this->store->version($projectId) || [] === $rows || self::isBeforeDocs($rows)) {
+                return false;
+            }
+            foreach ($epics as $epic) {
+                $this->projects->queueEmptyEpic($projectId, $epic->number, $epic->title);
+            }
+            $this->store->pause($projectId);
+
+            return true;
+        });
+    }
+
     /**
      * What a new project can start with. The app cannot know what is done already, so the first step comes first.
      *
@@ -269,7 +287,7 @@ final readonly class GoButton
             }
             $rows = $this->projects->tickets($projectId);
             $ready = self::first($rows, static fn (TicketState $state): bool => TicketState::ReadyForYou === $state);
-            if (GoAction::Go === $action && null !== $ready && null === self::first($rows, static fn (TicketState $state): bool => $state->needsRunner())) {
+            if (GoAction::Go === $action && !\in_array($stopAt, [StopAt::NextEpicTicketed, StopAt::AllEpicsTicketed], true) && null !== $ready && null === self::first($rows, static fn (TicketState $state): bool => $state->needsRunner())) {
                 // The button said that it merges this one.
                 $ticket = $this->tickets->get((int) $ready['id']);
                 $step = $this->machine->next($ticket->progress, TicketEvent::YouApproved, new TicketRules(stopAtEachPr: true));

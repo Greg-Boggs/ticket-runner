@@ -107,6 +107,23 @@ final class ProjectController extends AbstractController
         return $this->render('project/_now.html.twig', $this->data($project));
     }
 
+    #[Route('/{project<\d+>}/find-empty-epics', name: '_find_empty_epics', methods: ['POST'])]
+    public function findEmptyEpics(int $project, Request $request): Response
+    {
+        $found = $this->project($project);
+        try {
+            $epics = array_values(array_filter($this->gitHub->epics($found->repository), static fn (Epic $epic): bool => $epic->isEmpty));
+        } catch (GitHubException $e) {
+            return $this->refuse($project, 'The epics could not be read from GitHub. '.$e->getMessage(), Response::HTTP_BAD_GATEWAY);
+        }
+        if ([] === $epics) {
+            return $this->refuse($project, 'There is no open epic without tickets on GitHub.');
+        }
+        $done = $this->go->queueTicketWriting($project, $request->request->getString('token'), $epics);
+
+        return $this->redirectToRoute('project', ['project' => $project] + ($done ? [] : ['moved' => 1]), Response::HTTP_SEE_OTHER);
+    }
+
     /**
      * A press on an out-of-date page changes nothing. Either way the page then shows where things are.
      */
