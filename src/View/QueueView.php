@@ -61,9 +61,20 @@ final readonly class QueueView
             $epics[$number] = self::epic($number, $title, \count($epics) + (isset($epics['docs']) ? 0 : 1));
         }
         $now = '';
+        $current = null;
         foreach ($rows as $row) {
             $state = TicketState::from((string) $row['state']);
             $ticket = $this->ticket($row, $state, $jobs[(int) $row['id']] ?? null, $isRunning, $done);
+            if (\in_array($ticket['tag'], ['running', 'stopped'], true)) {
+                // The runner works on one ticket at a time, and takes the first that has started. The others wait for it.
+                if (null === $current) {
+                    $current = $ticket['number'];
+                } else {
+                    $ticket['tag'] = 'queued';
+                    $ticket['about'] = \sprintf('Carries on after #%d', $current);
+                    $ticket['limited'] = false;
+                }
+            }
             $number = 'docs' === $row['kind'] ? 'docs' : (int) $row['epic_number'];
             $epics[$number] ??= self::epic(0, 'No epic');
             $epics[$number]['tickets'][] = $ticket;

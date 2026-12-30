@@ -420,6 +420,26 @@ final class ProjectControllerTest extends WebTestCase
         self::assertSame([['state' => 'skipped']], $this->database->select('SELECT state FROM ticket WHERE number = 5'));
     }
 
+    public function testOnlyOneTicketIsShownAsRunning(): void
+    {
+        $project = $this->projects->add('Shop', 'example/shop', '/shop', 'home');
+        $this->chooseAgents($project);
+        foreach ([1 => 'reviewing', 2 => 'fixing_tests', 3 => 'testing', 4 => 'waiting'] as $number => $state) {
+            $this->projects->addTicket($project, $number, 'Ticket '.$number, 10);
+            $this->database->run('UPDATE ticket SET state = :state WHERE number = :number', ['state' => $state, 'number' => $number]);
+        }
+        $tags = fn (): array => $this->client->request('GET', '/projects/1/now')->filter('.queue .tag')->each(static fn (Crawler $tag): string => $tag->text());
+        self::assertSame(['Stopped', 'Queued', 'Queued', 'Waiting'], $tags());
+
+        $lock = new RunnerLock(new DataFolder($this->folder.'/data'));
+        $lock->acquire();
+        new GoStore($this->database)->busy($project, true);
+        self::assertSame(['Running', 'Queued', 'Queued', 'Waiting'], $tags());
+        $lock->release();
+        self::assertSelectorExists('[data-say^="#1: Reviewing"]');
+        self::assertSelectorTextContains('.queue li:nth-child(2) .about', 'Carries on after #1');
+    }
+
     public function testEpicsWithoutTicketsAreShownInBuildOrder(): void
     {
         $this->addShop();
