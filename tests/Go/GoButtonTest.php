@@ -107,7 +107,7 @@ final class GoButtonTest extends TestCase
         yield 'a PR is ready' => ['10/1/ready_for_you 10/2/waiting/1', ['Merge PR #101, start #2', 'Merge PR #101, start #2', 'Merge PR #101, start #2']];
         yield 'the last PR of an epic is ready' => ['10/1/ready_for_you 20/2/waiting', ['Merge PR #101, start #2', 'Merge PR #101', 'Merge PR #101, start #2']];
         yield 'blocked tickets are not next' => ['10/1/ready_for_you 10/2/waiting/9 10/3/waiting', ['Merge PR #101, start #3', 'Merge PR #101, start #3', 'Merge PR #101, start #3']];
-        yield 'everything is blocked' => ['10/1/stuck 10/2/waiting/1', ['Look again', 'Look again', 'Look again']];
+        yield 'everything is blocked' => ['10/1/skipped 10/2/waiting/1', ['Look again', 'Look again', 'Look again']];
         yield 'without epics' => ['0/1/waiting', ['Start #1', 'Start #1', 'Start #1']];
     }
 
@@ -348,6 +348,18 @@ final class GoButtonTest extends TestCase
         $this->store->pause(1);
         self::assertTrue($this->button->bar(1)->isOn);
         self::assertSame('Make the ticket from your notes', $this->button->bar(1)->choice(StopAt::Project)->button);
+    }
+
+    public function testAStuckTicketTurnsGoOff(): void
+    {
+        $this->tickets('10/1/stuck 10/2/testing 10/3/waiting');
+        $bar = $this->button->bar(1);
+        self::assertFalse($bar->isOn);
+        self::assertSame('Decide on 1 ticket first', $bar->choice(StopAt::Epic)->button);
+        self::assertFalse($this->button->press(1, $bar->token, StopAt::Epic, GoAction::Go));
+
+        $this->database->run("UPDATE ticket SET state = 'skipped', stuck_reason = NULL, stuck_in = NULL WHERE number = 1");
+        self::assertSame('Carry on with #2', $this->button->bar(1)->choice(StopAt::Epic)->button);
     }
 
     private function tickets(string $tickets): void
