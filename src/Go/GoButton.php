@@ -8,7 +8,6 @@ use App\GitHub\Epic;
 use App\Project\Notes;
 use App\Runner\AgentStep;
 use App\Runner\Happening;
-use App\Runner\StuckInARow;
 use App\Storage\Database;
 use App\Storage\GoStore;
 use App\Storage\NoteStore;
@@ -102,9 +101,9 @@ final readonly class GoButton
             return $this->build($state, $token, true, 'Pause', static fn (StopAt $stopAt): string => self::stops($stopAt, $isRunningOut && StopAt::Epic === $stopAt ? self::name($rows, $state->epic) : $name).' Pause lets the current step finish first.');
         }
 
-        $undecided = \count(StuckInARow::find($this->tickets->projectHistory($projectId)));
+        $undecided = \count(self::stuck($rows));
         $off = match (true) {
-            $undecided > 0 => [1 === $undecided ? 'Decide on 1 ticket first' : \sprintf('Decide on %d tickets first', $undecided), 'Three tickets in a row got stuck, so everything stopped. Choose what to do with each one below.'],
+            $undecided > 0 => [1 === $undecided ? 'Decide on 1 ticket first' : \sprintf('Decide on %d tickets first', $undecided), 1 === $undecided ? 'A ticket is stuck, so nothing else starts. Choose what to do with it below.' : 'Tickets are stuck, so nothing else starts. Choose what to do with each one below.'],
             $isOver && $this->hasReport($projectId, $state) => ['All done', 'Every ticket is done or skipped.'],
             default => $this->notReady($projectId) ?? $this->withoutAgents($projectId),
         };
@@ -410,6 +409,18 @@ final readonly class GoButton
         return $isUntouched && 0 !== (int) $next['epic_number']
             ? \sprintf('Start epic %d', array_search((int) $next['epic_number'], self::epics($rows), true) + 1)
             : \sprintf('Start #%d', $next['number']);
+    }
+
+    /**
+     * The tickets that you have to decide on before anything else happens.
+     *
+     * @param list<array<string, scalar|null>> $rows
+     *
+     * @return list<array<string, scalar|null>>
+     */
+    public static function stuck(array $rows): array
+    {
+        return array_values(array_filter($rows, static fn (array $row): bool => TicketState::Stuck->value === $row['state']));
     }
 
     /**

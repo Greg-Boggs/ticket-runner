@@ -398,7 +398,7 @@ final class ProjectControllerTest extends WebTestCase
         self::assertSame('Waiting #6 Ticket 6 Blocked by #5, Other/repo#9 ⠿ ↑Move #6 up ↓Move #6 down', $rows[3], 'A blocker that is done here is not one any more.');
         self::assertSame('Waiting #7 Ticket 7 ⠿ ↑Move #7 up ↓Move #7 down', $rows[4]);
         self::assertSelectorNotExists('#now .notice');
-        self::assertSelectorTextSame('#go', 'Carry on with #4');
+        self::assertSelectorTextSame('#go[disabled]', 'Decide on 1 ticket first');
         self::assertSelectorExists('[data-say="#4: Fixing tests, try 2 of 3"]');
 
         $lock = new RunnerLock(new DataFolder($this->folder.'/data'));
@@ -576,7 +576,7 @@ final class ProjectControllerTest extends WebTestCase
         foreach ([1 => 10, 2 => 10, 3 => 10, 4 => 10, 5 => 10, 6 => 20] as $number => $epic) {
             $this->projects->addTicket($project, $number, 'Ticket '.$number, $epic);
         }
-        $this->database->run("UPDATE ticket SET state = CASE number WHEN 1 THEN 'done' ELSE 'stuck' END, stuck_reason = CASE number WHEN 3 THEN 'agent_failed' END, stuck_in = CASE number WHEN 3 THEN 'building' END WHERE number IN (1, 3)");
+        $this->database->run("UPDATE ticket SET state = CASE number WHEN 1 THEN 'done' ELSE 'skipped' END WHERE number IN (1, 3)");
         $tickets = new TicketStore($this->database, new MockClock());
         $tickets->blockedBy((int) $this->projects->findTicket($project, 5), ['#1', '#4']);
 

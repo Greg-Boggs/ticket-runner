@@ -21,8 +21,8 @@ enum QueueEndReason: string
     /** A PR waits for you to look at it. */
     case ReadyForYou = 'ready_for_you';
 
-    /** Three tickets in a row got stuck. */
-    case TooManyStuck = 'too_many_stuck';
+    /** A ticket is stuck, and nothing else happens until you decide on it. */
+    case Stuck = 'stuck';
 
     /** There are tickets left, and none of them can start. */
     case Blocked = 'blocked';

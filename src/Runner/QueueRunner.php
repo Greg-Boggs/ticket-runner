@@ -25,6 +25,8 @@ use Symfony\Component\Clock\ClockInterface;
 /**
  * Works through a project's tickets one at a time, epic by epic, and skips a ticket until its blockers are closed.
  *
+ * A stuck ticket stops everything until you decide on it, so there is never more than one ticket under way.
+ *
  * If it is to stop at the end of an epic, it starts nothing outside that epic.
  */
 final readonly class QueueRunner
@@ -83,6 +85,10 @@ final readonly class QueueRunner
             }) {
                 return new QueueEnd(QueueEndReason::PlanningComplete);
             }
+            $stuck = GoButton::stuck($rows);
+            if ([] !== $stuck) {
+                return new QueueEnd(QueueEndReason::Stuck, problems: self::problemsOfStuck($stuck));
+            }
             if (null === $orders->ticket() && ($isWithoutEpics || null !== $epic)) {
                 $this->go->busy($projectId, true);
                 try {
@@ -109,7 +115,6 @@ final readonly class QueueRunner
             if ($next instanceof QueueEnd) {
                 return $this->end($projectId, $orders, $next);
             }
-            // A ticket that gets stuck is set aside, and the others carry on.
             $this->go->busy($projectId, true);
             try {
                 $this->runner->run($next, $onChange, $orders, approved: StopAt::Pr !== $orders->stopAt());
@@ -149,11 +154,6 @@ final readonly class QueueRunner
             $states[(int) $row['number']] = TicketState::from((string) $row['state']);
         }
 
-        $undecided = StuckInARow::find($this->tickets->projectHistory($projectId));
-        if ([] !== $undecided) {
-            return new QueueEnd(QueueEndReason::TooManyStuck, problems: self::stuck($rows, $undecided));
-        }
-
         // Finish what was started before starting anything else.
         foreach ($rows as $row) {
             if (TicketState::from((string) $row['state'])->needsRunner()) {
@@ -170,8 +170,8 @@ final readonly class QueueRunner
             }
         }
         if (null !== $orders->ticket()) {
-            // Your notes were about this one PR, so nothing else starts, even if it got stuck.
-            return new QueueEnd(QueueEndReason::Blocked, problems: self::stuck($rows, [$this->tickets->get($orders->ticket())->number]));
+            // Your notes were about this one PR, so nothing else starts.
+            return new QueueEnd(QueueEndReason::Blocked);
         }
         $epic = StopAt::Epic === $orders->stopAt() ? $orders->epic() : null;
         if (null !== $epic) {
@@ -202,7 +202,7 @@ final readonly class QueueRunner
             $this->clock->sleep(3);
         }
 
-        $problems = [...self::stuck($rows, array_map(static fn (array $row): int => (int) $row['number'], array_values(array_filter($rows, static fn (array $row): bool => TicketState::Stuck->value === $row['state'])))), ...self::problems($states, $closed, $blockers)];
+        $problems = self::problems($states, $closed, $blockers);
 
         return new QueueEnd([] === $problems ? QueueEndReason::Finished : QueueEndReason::Blocked, problems: $problems);
     }
@@ -315,16 +315,13 @@ final readonly class QueueRunner
     }
 
     /**
-     * @param list<array<string, scalar|null>> $rows
-     * @param list<int>                        $numbers
+     * @param list<array<string, scalar|null>> $stuck
      *
      * @return list<string>
      */
-    private static function stuck(array $rows, array $numbers): array
+    private static function problemsOfStuck(array $stuck): array
     {
-        $reasons = array_column($rows, 'stuck_reason', 'number');
-
-        return array_map(static fn (int $number): string => \sprintf('#%d is stuck: %s.', $number, str_replace('_', ' ', (string) ($reasons[$number] ?? ''))), $numbers);
+        return array_map(static fn (array $row): string => \sprintf('#%d is stuck: %s.', $row['number'], str_replace('_', ' ', (string) $row['stuck_reason'])), $stuck);
     }
 
     /**
@@ -358,7 +355,6 @@ final readonly class QueueRunner
                     null => ' (not chosen for this project)',
                     TicketState::Done => ' (done here, but open on GitHub)',
                     TicketState::Skipped => ' (skipped)',
-                    TicketState::Stuck => ' (stuck)',
                     default => '',
                 };
             }, $open);

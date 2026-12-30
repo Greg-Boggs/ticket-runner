@@ -61,16 +61,6 @@ final readonly class TicketStore
     }
 
     /**
-     * Everything that happened in a project.
-     *
-     * @return list<array<string, scalar|null>> oldest first
-     */
-    public function projectHistory(int $projectId): array
-    {
-        return $this->database->select('SELECT t.number, h.event, h.state FROM history h JOIN ticket t ON t.id = h.ticket_id WHERE t.project_id = :project ORDER BY h.id', ['project' => $projectId]);
-    }
-
-    /**
      * Stuck tickets without the label on GitHub, and other tickets with it.
      *
      * @return list<Ticket>

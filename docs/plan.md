@@ -61,7 +61,7 @@ The label changes with the project:
 | Building | Pause. You can also change the stopping point while it runs |
 | Paused | Carry on with #289 |
 | No agent chosen, or a chosen model is gone | Choose agents first, or Choose another agent first (off) |
-| 3 tickets stuck in a row | Decide on 3 tickets first (off until you have) |
+| A ticket is stuck | Decide on 1 ticket first (off until you have) |
 | PR is ready for review | Merge PR #351, start #290 |
 | Epic is complete | Start epic 4 |
 | No ticket is free to start | Look again. It asks GitHub whether the blockers are closed yet |
@@ -87,7 +87,7 @@ Changing the menu can change the label too. If you stop at the epic, nothing out
 
 Three rules sit behind the button:
 
-- **A stuck ticket never counts as complete.** The app finishes the other tickets it can, then stops and asks. The epic is complete once each stuck ticket is merged or you skip it.
+- **A stuck ticket never counts as complete.** The app stops and asks, and starts nothing else. The epic is complete once each stuck ticket is merged or you skip it.
 - **The order never changes.** Go can run through several steps in one press, but docs always come before epics, epics before tickets, and tickets before code.
 - **The server decides what Go means.** The page sends the state it was showing. If the project has moved on since, the app refuses and refreshes the page, so a stale tab or a double click cannot merge the wrong thing.
 
@@ -119,7 +119,7 @@ Epic 3 of 8: Checkout                5 of 12 tickets done
 
 done     #288  Add a shopping cart          merged, PR #351
 running  #289  Retry failed payments         fixing tests, try 2 of 3
-stuck    #291  Fix Safari checkout         needs you
+waiting  #291  Fix Safari checkout
 waiting  #290  Add order history
 waiting  #287  Email a receipt        blocked by #289
 ```
@@ -232,7 +232,7 @@ The app does not take an agent's word for it. After each step it checks GitHub f
 - The PR has no tests at all, unless the project is set to allow that or the PR is for the docs.
 - The PR for the docs changes a file that is not documentation. The app names the files.
 
-The queue carries on with tickets that do not depend on the stuck one. **If 3 tickets in a row get stuck, the whole queue pauses.** At that point something is wrong with the project, and carrying on would only burn through your usage limit. A merge starts the count again. The queue goes on once you have decided on all three.
+**A stuck ticket stops the whole queue.** There is one track of work, so nothing else starts, no other ticket carries on, and no epics or tickets are written until you have decided on it. Otherwise open PRs would pile up, and tickets that fail for the same reason would each use up your limit. After you decide, press Go to carry on. If several tickets are stuck, decide on all of them first.
 
 You have three choices for a stuck ticket:
 
@@ -242,7 +242,7 @@ You have three choices for a stuck ticket:
 
 ### What runs next
 
-The queue first finishes any ticket that was already started. After that it takes the first ticket, epic by epic, whose blockers are all closed on GitHub. It looks from the top again after each ticket, so a blocked ticket is only skipped until its blockers are closed. If tickets are left and none can start, the queue stops and says what blocks each one, including tickets that block each other in a circle.
+If no ticket is stuck, the queue first finishes any ticket that was already started. After that it takes the first ticket, epic by epic, whose blockers are all closed on GitHub. It looks from the top again after each ticket, so a blocked ticket is only skipped until its blockers are closed. If tickets are left and none can start, the queue stops and says what blocks each one, including tickets that block each other in a circle.
 
 When every ticket of an epic is merged, the app closes the epic on GitHub too. If you stop at the end of each epic, it waits until you press Go after the review, because your notes become new tickets in that epic. An epic stays open while any of its issues is open, such as a skipped ticket.
 

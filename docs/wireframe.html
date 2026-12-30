@@ -208,7 +208,7 @@ const STATES = {
       back: ["the PR is ready for review", "It rewrites the docs from your notes, reruns the tests, then waits for you. No tickets are created yet."] },
   running: { name: "Building", screen: "queue", go: "Pause", label: "or keep going until", until: building(3), next: () => "paused", running: true, count: 5 },
   paused: { name: "Paused halfway through a ticket", screen: "queue", go: "Carry on with #289", until: building(3), next: () => "running", count: 5 },
-  stuck: { name: "3 tickets stuck in a row", screen: "queue", go: "Carry on", until: building(3), next: () => "running", count: 5, stuck: true },
+  stuck: { name: "A ticket is stuck", screen: "queue", go: "Carry on", until: building(3), next: () => "running", count: 5, stuck: true },
   pr: { name: "A PR is ready for review", screen: "review", go: "Merge #351, start #290", until: building(3), next: () => "running", count: 5,
       review: ["PR #351: Retry failed payments #289", "AI review done, 2 findings fixed, tests passing", ["The agent turned down 1 review finding. Read why."], ["View the diff", "Open PR #351", "Open chat"]],
       back: ["the PR is ready for review", "It fixes PR #351 from your notes, reruns the tests, then waits for you. Nothing merges and #290 does not start."] },
@@ -263,7 +263,7 @@ function goBar() {
   if (s.running) says = "Working on #289, fixing tests, try 2 of 3. " + says + " Pause lets the current step finish first.";
   if (s.stuck) {
     const left = [...document.querySelectorAll("#tickets select")].filter(x => !x.value).length;
-    if (left) { off = true; label = left === 1 ? "Decide on 1 ticket first" : `Decide on ${left} tickets first`; says = "Three tickets in a row got stuck, so everything stopped. Choose what to do with each one below."; }
+    if (left) { off = true; label = "Decide on 1 ticket first"; says = "A ticket is stuck, so nothing else starts. Choose what to do with it below."; }
   }
   if (s.back && $("notes").value.trim()) {
     label = "Send my changes back";
@@ -280,14 +280,14 @@ function goBar() {
 function tickets(s) {
   const rows = s.stuck ? [
     ["done", "#288 Add a shopping cart", "Merged"],
-    ["stuck", "#291 Fix Safari checkout: needs a Mac to test", "?"],
     ["stuck", "#289 Retry failed payments: tests failed 3 times", "?"],
-    ["stuck", "#290 Add order history: the agent asked a question", "?"],
+    ["waiting", "#291 Fix Safari checkout", ""],
+    ["waiting", "#290 Add order history", ""],
     ["waiting", "#287 Email a receipt", ""]
   ] : s.running || state === "paused" ? [
     ["done", "#288 Add a shopping cart", "Merged"],
     [s.running ? "running" : "paused", "#289 Retry failed payments: fixing tests, try 2 of 3", "chat"],
-    ["stuck", "#291 Fix Safari checkout: needs a Mac to test", "?"],
+    ["waiting", "#291 Fix Safari checkout", ""],
     ["waiting", "#290 Add order history", ""],
     ["waiting", "#287 Email a receipt", "After #289"]
   ] : state === "pr" ? [
