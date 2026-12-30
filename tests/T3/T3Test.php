@@ -112,6 +112,17 @@ final class T3Test extends TestCase
         self::assertSame('mcp:1', $outcome->threadId);
     }
 
+    public function testWorkspaceRefusalDoesNotLookLikeLostContact(): void
+    {
+        $error = "Couldn't recreate the missing workspace of thread mcp:1, so the message was not sent. The recipes/example folder holds a separate checkout instead of the thread's worktree. Move it away and try again.";
+        $this->script(['exit' => 1, 'err' => $error]);
+
+        $outcome = $this->t3()->send('mcp:1', 'Fix the tests.', self::SCHEMA, 5);
+
+        self::assertSame(OutcomeKind::Refused, $outcome->kind);
+        self::assertSame($error, $outcome->message);
+    }
+
     public function testShow(): void
     {
         $this->script(self::thread('mcp:1', 'Job 3', 'ticket/289', ['status' => 'running', 'pendingRequestCount' => 1]));
