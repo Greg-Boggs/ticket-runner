@@ -28,7 +28,7 @@ final readonly class T3
     /**
      * How t3 words a request that it turned down before it started anything.
      */
-    private const string REFUSALS = '/No thread was created|is not advertised by provider|rejected options|is disabled for project|No T3 Code project matches|No running T3 Code server/';
+    private const string REFUSALS = '/No thread was created|is not advertised by provider|rejected options|is disabled for project|No T3 Code project matches|No running T3 Code server|Couldn.t recreate the missing workspace of thread .*?, so the message was not sent\./s';
 
     public function __construct(
         #[Autowire('%env(T3_COMMAND)%')]

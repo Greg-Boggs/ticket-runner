@@ -299,6 +299,25 @@ final class TicketRunnerTest extends TestCase
         self::assertStringNotContainsString('Cleaning up', $send['input']);
     }
 
+    public function testWorkspaceRefusalStopsTheTestFixAndKeepsTheError(): void
+    {
+        $this->testing();
+        $this->gh(self::prs(self::pr()), ...self::checks('failure'), ...[self::prs(self::pr())], ...self::checks('failure'), ...[['out' => 'log']]);
+        $error = "Couldn't recreate the missing workspace of thread mcp:1, so the message was not sent. The recipes/example folder holds a separate checkout.";
+        $this->t3(self::thread('mcp:1', 'ticket/289', '/w'), ['out' => ['ok' => true]], ['exit' => 1, 'err' => $error]);
+
+        try {
+            $this->work();
+            self::fail('Expected the queue to stop.');
+        } catch (CannotContinue $e) {
+            self::assertStringContainsString($error, $e->getMessage());
+            self::assertStringNotContainsString('lost contact', $e->getMessage());
+        }
+
+        self::assertSame([['outcome' => 'refused']], $this->database->select('SELECT outcome FROM job'));
+        self::assertCount(3, $this->calls('t3'));
+    }
+
     public function testThreeFixesThatDoNotHelpLeaveTheTicketStuck(): void
     {
         $this->testing();
