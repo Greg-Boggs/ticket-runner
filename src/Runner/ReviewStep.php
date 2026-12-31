@@ -64,6 +64,11 @@ final readonly class ReviewStep
         if (null !== $problem) {
             return $problem;
         }
+        // The review can take long enough for another push to land. Discard
+        // its result and test the new head before starting another review.
+        if ($this->pullRequests->hasMovedFrom($ticket, $work->commit)) {
+            return new Happening(TicketEvent::HeadMoved, 'Something was pushed while the review was running.');
+        }
         $findings = self::read($work->outcome->result);
         if (null === $findings) {
             return new Happening(TicketEvent::AgentFailed, 'The reviewer did not return a list of findings. '.$work->outcome->message);

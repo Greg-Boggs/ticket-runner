@@ -431,6 +431,19 @@ final class TicketRunnerTest extends TestCase
         self::assertSame(TicketState::ReadyForYou, $this->work(until: null)->progress->state);
     }
 
+    public function testAnOlderFinishedReviewIsDiscarded(): void
+    {
+        $this->reviewing();
+        $jobs = new JobStore($this->database, $this->clock);
+        $jobs->finish($jobs->start($this->ticket, 'review', 1, 'Review it.', 'a', 'b', null, str_repeat('b', 40)), 'completed', ['findings' => []]);
+        $this->gh(self::prs(self::pr()));
+
+        $states = [];
+        $ticket = $this->work($states, TicketState::Testing);
+        self::assertSame(TicketState::Testing, $ticket->progress->state);
+        self::assertFalse($ticket->progress->reviewed);
+    }
+
     public function testAReviewThatIsNotAListNeedsAPerson(): void
     {
         $this->reviewing();
